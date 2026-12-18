@@ -39,7 +39,7 @@ struct UsageActivityTrackerTests {
         #expect(UsageActivityTracker.detectConsumption(previous: nil, current: current, now: origin) == nil)
     }
 
-    @Test func detectsConsumptionAndExpiresAfterTimeout() {
+    @Test func detectsConsumptionEvent() {
         let previous = snapshot(sections: [
             QuotaSection(id: "sec", title: "Gemini", items: [
                 item("5h", title: "5-hour", remaining: 80),
@@ -53,11 +53,6 @@ struct UsageActivityTrackerTests {
         let detectedAt = origin.addingTimeInterval(60)
         let change = UsageActivityTracker.detectConsumption(previous: previous, current: current, now: detectedAt)
         #expect(change == UsageActivityChange(sectionID: "sec", itemID: "5h", detectedAt: detectedAt))
-        #expect(change?.isActive(at: detectedAt) == true)
-        #expect(change?.isActive(at: detectedAt.addingTimeInterval(899)) == true)
-        #expect(change?.isActive(at: detectedAt.addingTimeInterval(900)) == false)
-        #expect(change?.isActive(at: detectedAt.addingTimeInterval(-1)) == false)
-        #expect(UsageActivityTracker.activeFocusTimeout == 900)
     }
 
     @Test func ignoresIncreasesSmallNoiseDisabledItemsAndMissingBaselines() {
@@ -199,7 +194,7 @@ struct UsageActivityTrackerTests {
             detectedAt: origin
         )
         let headline = try #require(
-            UsageActivityTracker.makeActiveHeadline(from: snapshot, focus: focus, now: origin.addingTimeInterval(60))
+            UsageActivityTracker.makeActiveHeadline(from: snapshot, focus: focus)
         )
         #expect(headline.title == "Gemini · 5-hour")
         #expect(headline.remainingPercent == 70)
@@ -222,7 +217,7 @@ struct UsageActivityTrackerTests {
         ])
         let focus = UsageActivityChange(sectionID: "sec", itemID: "weekly", detectedAt: origin)
         let headline = try #require(
-            UsageActivityTracker.makeActiveHeadline(from: redundant, focus: focus, now: origin)
+            UsageActivityTracker.makeActiveHeadline(from: redundant, focus: focus)
         )
         #expect(headline.title == "Weekly")
         #expect(headline.subtitle == "Reset time unavailable")
@@ -235,7 +230,7 @@ struct UsageActivityTrackerTests {
         ])
         let untitledFocus = UsageActivityChange(sectionID: "sec", itemID: "item", detectedAt: origin)
         #expect(
-            UsageActivityTracker.makeActiveHeadline(from: untitled, focus: untitledFocus, now: origin)?.title
+            UsageActivityTracker.makeActiveHeadline(from: untitled, focus: untitledFocus)?.title
                 == "5-hour"
         )
     }
@@ -254,51 +249,39 @@ struct UsageActivityTrackerTests {
             detectedAt: origin
         )
         let headline = try #require(
-            UsageActivityTracker.makeActiveHeadline(from: snapshot, focus: focus, now: origin)
+            UsageActivityTracker.makeActiveHeadline(from: snapshot, focus: focus)
         )
         #expect(headline.title == "Balance (USD) · Total balance")
         #expect(headline.remainingPercent == nil)
         #expect(headline.numericValue == 12.50)
         #expect(headline.isActiveFocus)
 
-        // Expired focus
-        #expect(
-            UsageActivityTracker.makeActiveHeadline(
-                from: snapshot,
-                focus: focus,
-                now: origin.addingTimeInterval(UsageActivityTracker.activeFocusTimeout)
-            ) == nil
-        )
         // Missing section
         #expect(
             UsageActivityTracker.makeActiveHeadline(
                 from: snapshot,
-                focus: .init(sectionID: "missing", itemID: "deepseek-usd-total", detectedAt: origin),
-                now: origin
+                focus: .init(sectionID: "missing", itemID: "deepseek-usd-total", detectedAt: origin)
             ) == nil
         )
         // Missing item
         #expect(
             UsageActivityTracker.makeActiveHeadline(
                 from: snapshot,
-                focus: .init(sectionID: "deepseek-balance-usd", itemID: "missing", detectedAt: origin),
-                now: origin
+                focus: .init(sectionID: "deepseek-balance-usd", itemID: "missing", detectedAt: origin)
             ) == nil
         )
         // Disabled item
         #expect(
             UsageActivityTracker.makeActiveHeadline(
                 from: snapshot,
-                focus: .init(sectionID: "deepseek-balance-usd", itemID: "disabled", detectedAt: origin),
-                now: origin
+                focus: .init(sectionID: "deepseek-balance-usd", itemID: "disabled", detectedAt: origin)
             ) == nil
         )
         // Item without percent or numeric value
         #expect(
             UsageActivityTracker.makeActiveHeadline(
                 from: snapshot,
-                focus: .init(sectionID: "deepseek-balance-usd", itemID: "empty", detectedAt: origin),
-                now: origin
+                focus: .init(sectionID: "deepseek-balance-usd", itemID: "empty", detectedAt: origin)
             ) == nil
         )
     }
@@ -316,7 +299,7 @@ struct UsageActivityTrackerTests {
             detectedAt: origin
         )
         let headline = try #require(
-            UsageActivityTracker.makeActiveHeadline(from: snapshot, focus: focus, now: origin)
+            UsageActivityTracker.makeActiveHeadline(from: snapshot, focus: focus)
         )
         #expect(headline.title == "Balance (CNY)")
         #expect(headline.subtitle == "API balance available")
@@ -328,7 +311,7 @@ struct UsageActivityTrackerTests {
         #expect(headline.isAvailable)
     }
 
-    @Test @MainActor func serviceStateUpdatesEffectiveHeadlineOnConsumptionAndExpires() throws {
+    @Test @MainActor func serviceStateKeepsActiveFocusUntilConsumptionChangesOrItemUnavailable() throws {
         let base = UsageSnapshot(
             serviceID: .antigravity,
             fetchedAt: origin,
@@ -348,7 +331,8 @@ struct UsageActivityTrackerTests {
         state.succeed(base, now: origin)
         #expect(state.activeFocus == nil)
         #expect(state.lastActivityAt == nil)
-        #expect(state.effectiveHeadline(now: origin)?.isActiveFocus == false)
+        #expect(!state.isRecentlyActive)
+        #expect(state.effectiveHeadline?.isActiveFocus == false)
 
         let detectedAt = origin.addingTimeInterval(60)
         let dropped = UsageSnapshot(
@@ -375,26 +359,88 @@ struct UsageActivityTrackerTests {
         )
         #expect(state.activeFocus == expectedFocus)
         #expect(state.lastActivityAt == detectedAt)
-        #expect(state.isRecentlyActive(now: detectedAt))
-        let focused = try #require(state.effectiveHeadline(now: detectedAt))
+        #expect(state.isRecentlyActive)
+        let focused = try #require(state.effectiveHeadline)
         #expect(focused.title == "Gemini · 5-hour")
         #expect(focused.remainingPercent == 70)
         #expect(focused.isActiveFocus)
-        #expect(state.menuBarValue(now: detectedAt) == "70%")
+        #expect(state.menuBarValue == "70%")
+        #expect(state.quotaDescription == "Gemini · 5-hour · 70%")
 
-        let justBeforeExpiry = detectedAt.addingTimeInterval(UsageActivityTracker.activeFocusTimeout - 1)
-        #expect(state.effectiveHeadline(now: justBeforeExpiry)?.isActiveFocus == true)
-        let expiry = detectedAt.addingTimeInterval(UsageActivityTracker.activeFocusTimeout)
-        let fallback = try #require(state.effectiveHeadline(now: expiry))
-        #expect(fallback.title == "Gemini · 5-hour")
-        #expect(fallback.remainingPercent == 70)
-        #expect(!fallback.isActiveFocus)
-        #expect(!state.isRecentlyActive(now: expiry))
-        #expect(state.quotaDescription(now: detectedAt) == "Gemini · 5-hour · 70%")
-
-        state.succeed(dropped, now: expiry)
-        #expect(state.activeFocus == nil)
+        // Focus persists across long idle periods when no new consumption is detected.
+        let muchLater = detectedAt.addingTimeInterval(3600)
+        state.succeed(dropped, now: muchLater)
+        #expect(state.activeFocus == expectedFocus)
         #expect(state.lastActivityAt == detectedAt)
+        #expect(state.isRecentlyActive)
+        let stillFocused = try #require(state.effectiveHeadline)
+        #expect(stillFocused.isActiveFocus)
+        #expect(stillFocused.remainingPercent == 70)
+        #expect(state.menuBarValue == "70%")
+
+        // New consumption on the same item updates the focus event.
+        let laterConsumption = detectedAt.addingTimeInterval(3660)
+        let droppedAgain = UsageSnapshot(
+            serviceID: .antigravity,
+            fetchedAt: laterConsumption,
+            headline: HeadlineMetric(
+                title: "Gemini · 5-hour",
+                remainingPercent: 50,
+                sectionID: "agy-gemini",
+                itemID: "agy-gemini-5h"
+            ),
+            sections: [
+                QuotaSection(id: "agy-gemini", title: "Gemini", items: [
+                    item("agy-gemini-5h", title: "5-hour", remaining: 50),
+                ]),
+            ]
+        )
+        state.succeed(droppedAgain, now: laterConsumption)
+        #expect(state.activeFocus == UsageActivityChange(
+            sectionID: "agy-gemini",
+            itemID: "agy-gemini-5h",
+            detectedAt: laterConsumption
+        ))
+        #expect(state.lastActivityAt == laterConsumption)
+        #expect(state.effectiveHeadline?.remainingPercent == 50)
+        #expect(state.effectiveHeadline?.isActiveFocus == true)
+
+        // Disabling the focused item clears focus.
+        let disabled = UsageSnapshot(
+            serviceID: .antigravity,
+            fetchedAt: laterConsumption.addingTimeInterval(60),
+            headline: HeadlineMetric(
+                title: "Gemini · 5-hour",
+                remainingPercent: 50,
+                sectionID: "agy-gemini",
+                itemID: "agy-gemini-5h"
+            ),
+            sections: [
+                QuotaSection(id: "agy-gemini", title: "Gemini", items: [
+                    item("agy-gemini-5h", title: "5-hour", remaining: 50, disabled: true),
+                ]),
+            ]
+        )
+        state.succeed(disabled, now: laterConsumption.addingTimeInterval(60))
+        #expect(state.activeFocus == nil)
+        #expect(state.lastActivityAt == laterConsumption)
+        #expect(state.isRecentlyActive)
+        #expect(state.effectiveHeadline?.isActiveFocus == false)
+
+        // Removing the focused item also clears focus.
+        let stateForRemoval = ServiceState(descriptor: .antigravity)
+        stateForRemoval.succeed(base, now: origin)
+        stateForRemoval.succeed(dropped, now: detectedAt)
+        #expect(stateForRemoval.activeFocus != nil)
+        let removed = UsageSnapshot(
+            serviceID: .antigravity,
+            fetchedAt: detectedAt.addingTimeInterval(60),
+            headline: nil,
+            sections: []
+        )
+        stateForRemoval.succeed(removed, now: detectedAt.addingTimeInterval(60))
+        #expect(stateForRemoval.activeFocus == nil)
+        #expect(stateForRemoval.effectiveHeadline == nil)
     }
 
     @Test func headlineMetricAndQuotaItemDeriveNumericValuesAndAvailability() {

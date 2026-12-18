@@ -516,12 +516,32 @@ struct MeterModelTests {
                 && model.state(for: .copilot)?.refreshing == false
         }
 
-        #expect(model.isServiceRecentlyActive(.antigravity, now: currentNow))
-        #expect(!model.isServiceRecentlyActive(.codex, now: currentNow))
+        #expect(model.isServiceRecentlyActive(.antigravity))
+        #expect(!model.isServiceRecentlyActive(.codex))
         #expect(model.resolvedMenuBarServiceIDs == [.antigravity, .codex])
 
-        let expired = currentNow.addingTimeInterval(UsageActivityTracker.activeFocusTimeout)
-        #expect(!model.isServiceRecentlyActive(.antigravity, now: expired))
+        // Auto menu bar selection persists across long idle periods.
+        currentNow = currentNow.addingTimeInterval(3600)
+        #expect(model.isServiceRecentlyActive(.antigravity))
+        #expect(!model.isServiceRecentlyActive(.codex))
+        #expect(model.resolvedMenuBarServiceIDs == [.antigravity, .codex])
+
+        // Another service consuming quota takes over the auto selection.
+        coordinator.refreshAllMonitored(force: true)
+        try await waitUntil {
+            codex.fetchCount == 3 && agy.fetchCount == 3 && copilot.fetchCount == 3
+        }
+        codex.resolveNext(with: quotaSnapshot(.codex, remaining: 40, at: currentNow))
+        agy.resolveNext(with: quotaSnapshot(.antigravity, remaining: 60, at: currentNow))
+        copilot.resolveNext(with: quotaSnapshot(.copilot, remaining: 70, at: currentNow))
+        try await waitUntil {
+            model.state(for: .codex)?.refreshing == false
+                && model.state(for: .antigravity)?.refreshing == false
+                && model.state(for: .copilot)?.refreshing == false
+        }
+        #expect(model.isServiceRecentlyActive(.codex))
+        #expect(model.isServiceRecentlyActive(.antigravity))
+        #expect(model.resolvedMenuBarServiceIDs == [.codex, .antigravity])
     }
 
     @Test func launchAtLoginAgentWritesAndRemovesPlist() throws {

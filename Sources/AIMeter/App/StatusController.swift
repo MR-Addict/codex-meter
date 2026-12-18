@@ -87,9 +87,8 @@ import Combine
             }
             button.setAccessibilityLabel(labels.joined(separator: "; "))
 
-            let now = Date()
             let lines = slots.map {
-                slotTooltipLine(for: $0, includeSwitchHint: false, switchHint: "", now: now)
+                slotTooltipLine(for: $0, includeSwitchHint: false, switchHint: "")
             }
             let hint = "\nClick to view details or switch services."
             button.toolTip = lines.joined(separator: "\n") + hint
@@ -99,18 +98,17 @@ import Combine
     private func slotTooltipLine(
         for serviceID: ServiceID,
         includeSwitchHint: Bool,
-        switchHint: String,
-        now: Date = Date()
+        switchHint: String
     ) -> String {
         guard let state = model.state(for: serviceID) else {
             return "AI Meter — Usage unavailable."
         }
         let descriptor = state.descriptor
         let planSuffix = state.snapshot?.planName.map { " (\($0))" } ?? ""
-        let quota = state.quotaDescription(now: now)
+        let quota = state.quotaDescription
         if let error = state.error, state.snapshot != nil {
             return "\(descriptor.name)\(planSuffix): \(quota), showing last known usage.\n\(error)\((includeSwitchHint ? switchHint : ""))"
-        } else if let reset = state.effectiveHeadline(now: now)?.detailText(now: now) {
+        } else if let reset = state.effectiveHeadline?.detailText(now: Date()) {
             return "\(descriptor.name)\(planSuffix): \(quota)\n\(reset)\(includeSwitchHint ? switchHint : "")"
         } else if let error = state.error {
             return "\(descriptor.name) usage unavailable.\n\(error)\(includeSwitchHint ? switchHint : "")"

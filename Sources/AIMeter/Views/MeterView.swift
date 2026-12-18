@@ -33,7 +33,7 @@ struct MeterView: View {
                 UsageContentView(
                     model: model,
                     snapshot: snapshot,
-                    headline: state.effectiveHeadline(now: now),
+                    headline: state.effectiveHeadline,
                     now: now
                 )
             } else {

@@ -74,7 +74,7 @@ import Combine
     var activeDescriptor: ServiceDescriptor? { coordinator.activeDescriptor }
     var activeState: ServiceState? { coordinator.activeState }
     var menuBarConfig: MenuBarDisplayConfig { coordinator.menuBarConfig }
-    var resolvedMenuBarServiceIDs: [ServiceID] { coordinator.resolvedMenuBarServiceIDs() }
+    var resolvedMenuBarServiceIDs: [ServiceID] { coordinator.resolvedMenuBarServiceIDs }
 
     func setMenuBarConfig(_ config: MenuBarDisplayConfig) {
         coordinator.setMenuBarConfig(config)
@@ -126,8 +126,8 @@ import Combine
         coordinator.setMenuBarConfig(config)
     }
 
-    func isServiceRecentlyActive(_ serviceID: ServiceID, now: Date = Date()) -> Bool {
-        coordinator.state(for: serviceID)?.isRecentlyActive(now: now) ?? false
+    func isServiceRecentlyActive(_ serviceID: ServiceID) -> Bool {
+        coordinator.state(for: serviceID)?.isRecentlyActive ?? false
     }
 
     func hasAPIKey(for serviceID: ServiceID) -> Bool {

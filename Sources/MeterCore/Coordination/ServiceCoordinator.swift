@@ -137,14 +137,13 @@ import Combine
         return ids.intersection(enabledSet)
     }
 
-    public func resolvedMenuBarServiceIDs(now: Date? = nil) -> [ServiceID] {
+    public var resolvedMenuBarServiceIDs: [ServiceID] {
         let activityByService = states.compactMapValues(\.lastActivityAt)
         return MenuBarSlotResolver.resolve(
             config: menuBarConfig,
             enabledServiceIDs: enabledServices.map(\.id),
             activeServiceID: activeServiceID,
-            activityByService: activityByService,
-            now: now ?? self.now()
+            activityByService: activityByService
         )
     }
 

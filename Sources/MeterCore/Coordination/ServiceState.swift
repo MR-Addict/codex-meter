@@ -21,47 +21,28 @@ import Combine
         error != nil && snapshot != nil
     }
 
-    public func effectiveHeadline(
-        now: Date = Date(),
-        timeout: TimeInterval = UsageActivityTracker.activeFocusTimeout
-    ) -> HeadlineMetric? {
+    public var effectiveHeadline: HeadlineMetric? {
         if let snapshot,
            let activeFocus,
            let focused = UsageActivityTracker.makeActiveHeadline(
                from: snapshot,
-               focus: activeFocus,
-               now: now,
-               timeout: timeout
+               focus: activeFocus
            ) {
             return focused
         }
         return snapshot?.headline
     }
 
-    public func isRecentlyActive(
-        now: Date = Date(),
-        timeout: TimeInterval = UsageActivityTracker.activeFocusTimeout
-    ) -> Bool {
-        guard let lastActivityAt else { return false }
-        return now >= lastActivityAt && now.timeIntervalSince(lastActivityAt) < timeout
-    }
+    public var isRecentlyActive: Bool { lastActivityAt != nil }
 
-    public func menuBarValue(now: Date = Date()) -> String {
-        guard let headline = effectiveHeadline(now: now), headline.isAvailable else { return "—" }
+    public var menuBarValue: String {
+        guard let headline = effectiveHeadline, headline.isAvailable else { return "—" }
         return headline.valueDisplay
     }
 
-    public var menuBarValue: String {
-        menuBarValue(now: Date())
-    }
-
-    public func quotaDescription(now: Date = Date()) -> String {
-        guard let headline = effectiveHeadline(now: now) else { return "Usage unavailable" }
-        return "\(headline.title) · \(headline.valueDisplay)"
-    }
-
     public var quotaDescription: String {
-        quotaDescription(now: Date())
+        guard let headline = effectiveHeadline else { return "Usage unavailable" }
+        return "\(headline.title) · \(headline.valueDisplay)"
     }
 
     public var title: String {
@@ -92,12 +73,10 @@ import Combine
             activeFocus = change
             lastActivityAt = change.detectedAt
         } else if let existing = activeFocus,
-                  !existing.isActive(at: now)
-                    || UsageActivityTracker.makeActiveHeadline(
-                        from: value,
-                        focus: existing,
-                        now: now
-                    ) == nil {
+                  UsageActivityTracker.makeActiveHeadline(
+                      from: value,
+                      focus: existing
+                  ) == nil {
             activeFocus = nil
         }
 

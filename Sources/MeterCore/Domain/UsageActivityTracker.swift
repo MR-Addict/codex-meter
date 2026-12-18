@@ -1,6 +1,6 @@
 import Foundation
 
-/// A detected consumption event for a quota item, used as a temporary auto-focus target.
+/// A detected consumption event for a quota item, used as an auto-focus target.
 public struct UsageActivityChange: Equatable, Sendable {
     public let sectionID: String
     public let itemID: String
@@ -11,21 +11,12 @@ public struct UsageActivityChange: Equatable, Sendable {
         self.itemID = itemID
         self.detectedAt = detectedAt
     }
-
-    public func isActive(
-        at now: Date,
-        timeout: TimeInterval = UsageActivityTracker.activeFocusTimeout
-    ) -> Bool {
-        now >= detectedAt && now.timeIntervalSince(detectedAt) < timeout
-    }
 }
 
-/// Detects consumption between snapshots and builds an automatic, expiring focus headline.
+/// Detects consumption between snapshots and builds an automatic focus headline.
 ///
 /// Focus is derived purely from observed quota/balance decreases; there is no user-facing toggle.
 public enum UsageActivityTracker {
-    public static let activeFocusTimeout: TimeInterval = 15 * 60
-
     private struct ConsumptionDrop {
         let item: QuotaItem
         let sectionID: String
@@ -83,14 +74,11 @@ public enum UsageActivityTracker {
         )
     }
 
-    /// Builds a temporary focus headline for an active consumption event.
+    /// Builds a focus headline for a consumption event while its item remains available.
     public static func makeActiveHeadline(
         from snapshot: UsageSnapshot,
-        focus: UsageActivityChange,
-        now: Date,
-        timeout: TimeInterval = UsageActivityTracker.activeFocusTimeout
+        focus: UsageActivityChange
     ) -> HeadlineMetric? {
-        guard focus.isActive(at: now, timeout: timeout) else { return nil }
         guard let section = snapshot.sections.first(where: { $0.id == focus.sectionID }),
               let item = section.items.first(where: { $0.id == focus.itemID }),
               !item.isDisabled,

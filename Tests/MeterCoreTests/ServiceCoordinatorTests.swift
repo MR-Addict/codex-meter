@@ -155,10 +155,10 @@ struct ServiceCoordinatorTests {
             secondarySlot: .auto
         ))
         #expect(coordinator.monitoredServiceIDs == Set([.codex, .antigravity]))
-        #expect(coordinator.resolvedMenuBarServiceIDs(now: origin) == [.codex, .antigravity])
+        #expect(coordinator.resolvedMenuBarServiceIDs == [.codex, .antigravity])
     }
 
-    @Test @MainActor func backgroundConsumptionSwitchesAutoMenuBarAndExpiresAfterTimeout() async throws {
+    @Test @MainActor func backgroundConsumptionSwitchesAutoMenuBarAndPersistsUntilAnotherServiceConsumes() async throws {
         let codex = ControlledTestProvider(descriptor: .codex, detected: true)
         let agy = ControlledTestProvider(descriptor: .antigravity, detected: true)
         var currentNow = origin
@@ -178,7 +178,7 @@ struct ServiceCoordinatorTests {
             coordinator.state(for: .codex)?.refreshing == false
                 && coordinator.state(for: .antigravity)?.refreshing == false
         }
-        #expect(coordinator.resolvedMenuBarServiceIDs(now: origin) == [.codex])
+        #expect(coordinator.resolvedMenuBarServiceIDs == [.codex])
 
         currentNow = origin.addingTimeInterval(60)
         coordinator.refreshAllMonitored(force: true)
@@ -191,14 +191,26 @@ struct ServiceCoordinatorTests {
         }
 
         #expect(coordinator.state(for: .antigravity)?.lastActivityAt == currentNow)
-        #expect(coordinator.state(for: .antigravity)?.isRecentlyActive(now: currentNow) == true)
-        #expect(coordinator.resolvedMenuBarServiceIDs(now: currentNow) == [.antigravity])
+        #expect(coordinator.state(for: .antigravity)?.isRecentlyActive == true)
+        #expect(coordinator.resolvedMenuBarServiceIDs == [.antigravity])
 
-        let almostExpired = currentNow.addingTimeInterval(UsageActivityTracker.activeFocusTimeout - 1)
-        #expect(coordinator.resolvedMenuBarServiceIDs(now: almostExpired) == [.antigravity])
-        let expired = currentNow.addingTimeInterval(UsageActivityTracker.activeFocusTimeout)
-        #expect(coordinator.resolvedMenuBarServiceIDs(now: expired) == [.codex])
-        #expect(coordinator.state(for: .antigravity)?.isRecentlyActive(now: expired) == false)
+        // Auto menu bar focus persists across long idle periods.
+        let muchLater = currentNow.addingTimeInterval(3600)
+        currentNow = muchLater
+        #expect(coordinator.resolvedMenuBarServiceIDs == [.antigravity])
+        #expect(coordinator.state(for: .antigravity)?.isRecentlyActive == true)
+
+        // Another service consuming quota takes over the auto slot.
+        coordinator.refreshAllMonitored(force: true)
+        try await waitUntil { codex.fetchCount == 3 && agy.fetchCount == 3 }
+        codex.resolveNext(with: quotaSnapshot(serviceID: .codex, remaining: 40, now: muchLater))
+        agy.resolveNext(with: quotaSnapshot(serviceID: .antigravity, remaining: 60, now: muchLater))
+        try await waitUntil {
+            coordinator.state(for: .codex)?.refreshing == false
+                && coordinator.state(for: .antigravity)?.refreshing == false
+        }
+        #expect(coordinator.state(for: .codex)?.lastActivityAt == muchLater)
+        #expect(coordinator.resolvedMenuBarServiceIDs == [.codex])
     }
 
     @Test @MainActor func togglingServicesPersistsStateSwitchesActiveAndHandlesAllDisabled() async throws {
@@ -346,7 +358,7 @@ struct ServiceCoordinatorTests {
 
         #expect(reloaded.menuBarConfig == config)
         #expect(reloaded.monitoredServiceIDs == Set([.codex, .antigravity]))
-        #expect(reloaded.resolvedMenuBarServiceIDs() == [.codex, .antigravity])
+        #expect(reloaded.resolvedMenuBarServiceIDs == [.codex, .antigravity])
     }
 
     @Test @MainActor func sharedConfigStoreSynchronizesCustomExecutableBetweenCoordinatorAndProvider() {

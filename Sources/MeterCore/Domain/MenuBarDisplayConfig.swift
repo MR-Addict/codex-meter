@@ -87,9 +87,7 @@ public enum MenuBarSlotResolver {
         config: MenuBarDisplayConfig,
         enabledServiceIDs: [ServiceID],
         activeServiceID: ServiceID?,
-        activityByService: [ServiceID: Date],
-        now: Date,
-        activeTimeout: TimeInterval = UsageActivityTracker.activeFocusTimeout
+        activityByService: [ServiceID: Date]
     ) -> [ServiceID] {
         let enabledSet = Set(enabledServiceIDs)
         let slots = config.mode == .dual
@@ -108,20 +106,17 @@ public enum MenuBarSlotResolver {
             assignments[index] = id
         }
 
-        // Active services sorted by most recent activity, with canonical order as tie-breaker.
+        // Active services sorted by most recent activity, with enabled order as tie-breaker.
         let activeCandidates = enabledServiceIDs
             .enumerated()
             .filter { _, id in
-                guard !claimed.contains(id),
-                      let date = activityByService[id] else { return false }
-                return now >= date && now.timeIntervalSince(date) < activeTimeout
+                !claimed.contains(id) && activityByService[id] != nil
             }
             .sorted { lhs, rhs in
                 let leftDate = activityByService[lhs.element]!
                 let rightDate = activityByService[rhs.element]!
                 if leftDate != rightDate { return leftDate > rightDate }
-                if lhs.offset != rhs.offset { return lhs.offset < rhs.offset }
-                return lhs.element.rawValue < rhs.element.rawValue
+                return lhs.offset < rhs.offset
             }
             .map(\.element)
 
