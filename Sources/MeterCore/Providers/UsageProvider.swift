@@ -28,18 +28,18 @@ public struct SupplementalFileConfig: Equatable, Sendable {
 
 /// Optional API key configuration exposed in Settings (e.g., DeepSeek).
 public struct APIKeyConfig: Equatable, Sendable {
-    public let secretKey: String
+    public let defaultsKey: String
     public let envVarName: String
     public let placeholder: String
     public let helpText: String
 
     public init(
-        secretKey: String,
+        defaultsKey: String,
         envVarName: String,
         placeholder: String,
         helpText: String
     ) {
-        self.secretKey = secretKey
+        self.defaultsKey = defaultsKey
         self.envVarName = envVarName
         self.placeholder = placeholder
         self.helpText = helpText

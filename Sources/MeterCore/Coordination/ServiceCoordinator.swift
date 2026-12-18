@@ -11,7 +11,6 @@ import Combine
 
     public let registry: ServiceRegistry
     public let configStore: any ProviderConfigStore
-    public let secretStore: any SecretStore
 
     private let schedulerTestHandler: RefreshScheduler.TestHandler?
     private let now: () -> Date
@@ -34,16 +33,13 @@ import Combine
     public init(
         registry: ServiceRegistry? = nil,
         configStore: any ProviderConfigStore = UserDefaultsConfigStore(),
-        secretStore: any SecretStore = KeychainSecretStore(),
         startAutomatically: Bool = true,
         now: @escaping () -> Date = Date.init,
         scheduler: RefreshScheduler.TestHandler? = nil
     ) {
         self.configStore = configStore
-        self.secretStore = secretStore
         self.registry = registry ?? .defaultRegistry(
-            configStore: configStore,
-            secretStore: secretStore
+            configStore: configStore
         )
         self.schedulerTestHandler = scheduler
         self.now = now
@@ -446,15 +442,15 @@ import Combine
     }
 
     public func hasAPIKey(for serviceID: ServiceID) -> Bool {
-        guard let key = configSpec(for: serviceID)?.apiKeyConfig?.secretKey,
-              let raw = secretStore.string(forKey: key) else {
+        guard let key = configSpec(for: serviceID)?.apiKeyConfig?.defaultsKey,
+              let raw = configStore.string(forKey: key) else {
             return false
         }
         return !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    public func saveAPIKey(_ apiKey: String?, for serviceID: ServiceID) throws {
-        guard let key = configSpec(for: serviceID)?.apiKeyConfig?.secretKey else { return }
+    public func saveAPIKey(_ apiKey: String?, for serviceID: ServiceID) {
+        guard let key = configSpec(for: serviceID)?.apiKeyConfig?.defaultsKey else { return }
         let normalized: String?
         if let apiKey {
             let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -462,7 +458,7 @@ import Combine
         } else {
             normalized = nil
         }
-        try secretStore.setString(normalized, forKey: key)
+        configStore.setString(normalized, forKey: key)
         applyProviderConfigurationChange(for: serviceID)
     }
 

@@ -12,14 +12,13 @@ import Foundation
 
     public static func defaultRegistry(
         configStore: any ProviderConfigStore = UserDefaultsConfigStore(),
-        commandRunner: any CommandRunning = ProcessCommandRunner(),
-        secretStore: any SecretStore = KeychainSecretStore()
+        commandRunner: any CommandRunning = ProcessCommandRunner()
     ) -> ServiceRegistry {
         ServiceRegistry(providers: [
             CodexProvider(configStore: configStore),
             AntigravityProvider(configStore: configStore, runner: commandRunner),
             CopilotProvider(configStore: configStore, runner: commandRunner),
-            DeepSeekProvider(secretStore: secretStore),
+            DeepSeekProvider(configStore: configStore),
         ])
     }
 

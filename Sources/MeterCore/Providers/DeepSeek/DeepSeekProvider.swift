@@ -26,21 +26,21 @@ public extension ServiceDescriptor {
     public let configSpec = ProviderConfigSpec(
         executablePathKey: nil,
         apiKeyConfig: APIKeyConfig(
-            secretKey: "deepseekAPIKey",
+            defaultsKey: "deepseekAPIKey",
             envVarName: "DEEPSEEK_API_KEY",
             placeholder: "sk-...",
-            helpText: "Stored securely in macOS Keychain"
+            helpText: "Saved in local app settings"
         )
     )
 
-    private let secretStore: any SecretStore
+    private let configStore: any ProviderConfigStore
     private let environment: @Sendable () -> [String: String]
     private let fetchData: @Sendable (URLRequest) async throws -> (Data, URLResponse)
     private let timeout: TimeInterval
     private let now: () -> Date
 
     public init(
-        secretStore: any SecretStore = KeychainSecretStore(),
+        configStore: any ProviderConfigStore = UserDefaultsConfigStore(),
         environment: @escaping @Sendable () -> [String: String] = { ProcessInfo.processInfo.environment },
         fetchData: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
             try await URLSession.shared.data(for: $0)
@@ -48,7 +48,7 @@ public extension ServiceDescriptor {
         timeout: TimeInterval = 15,
         now: @escaping () -> Date = Date.init
     ) {
-        self.secretStore = secretStore
+        self.configStore = configStore
         self.environment = environment
         self.fetchData = fetchData
         self.timeout = timeout
@@ -61,7 +61,7 @@ public extension ServiceDescriptor {
 
     public func detect() -> DetectionStatus {
         if storedAPIKey() != nil {
-            return .detected(source: "API Key (Keychain)")
+            return .detected(source: "API Key (Settings)")
         }
         if environmentAPIKey() != nil {
             return .detected(source: apiKeyConfig?.envVarName ?? "DEEPSEEK_API_KEY")
@@ -139,8 +139,8 @@ public extension ServiceDescriptor {
     // MARK: - API Key Resolution
 
     private func storedAPIKey() -> String? {
-        let key = apiKeyConfig?.secretKey ?? "deepseekAPIKey"
-        return normalized(secretStore.string(forKey: key))
+        let key = apiKeyConfig?.defaultsKey ?? "deepseekAPIKey"
+        return normalized(configStore.string(forKey: key))
     }
 
     private func environmentAPIKey() -> String? {

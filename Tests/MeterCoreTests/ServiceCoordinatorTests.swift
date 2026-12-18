@@ -263,11 +263,11 @@ struct ServiceCoordinatorTests {
     }
 
     @Test @MainActor func saveAPIKeyDetectsAndMonitorsDeepSeek() async throws {
-        let secrets = InMemorySecretStore()
+        let store = InMemoryConfigStore()
         let fixedNow = origin
         let balanceURL = DeepSeekProvider.balanceURL
         let provider = DeepSeekProvider(
-            secretStore: secrets,
+            configStore: store,
             environment: { [:] },
             fetchData: { _ in
                 let response = HTTPURLResponse(
@@ -287,8 +287,7 @@ struct ServiceCoordinatorTests {
         )
         let coordinator = ServiceCoordinator(
             registry: ServiceRegistry(providers: [provider]),
-            configStore: InMemoryConfigStore(),
-            secretStore: secrets,
+            configStore: store,
             startAutomatically: false,
             scheduler: { _, _ in }
         )
@@ -299,10 +298,10 @@ struct ServiceCoordinatorTests {
         #expect(coordinator.activeServiceID == nil)
         #expect(coordinator.monitoredServiceIDs.isEmpty)
 
-        try coordinator.saveAPIKey("  sk-test-key \n", for: .deepseek)
-        #expect(secrets.string(forKey: "deepseekAPIKey") == "sk-test-key")
+        coordinator.saveAPIKey("  sk-test-key \n", for: .deepseek)
+        #expect(store.string(forKey: "deepseekAPIKey") == "sk-test-key")
         #expect(coordinator.hasAPIKey(for: .deepseek))
-        #expect(coordinator.detectionStatus(for: .deepseek) == .detected(source: "API Key (Keychain)"))
+        #expect(coordinator.detectionStatus(for: .deepseek) == .detected(source: "API Key (Settings)"))
         #expect(coordinator.activeServiceID == .deepseek)
         #expect(coordinator.monitoredServiceIDs == Set([.deepseek]))
 
@@ -310,8 +309,8 @@ struct ServiceCoordinatorTests {
         #expect(coordinator.state(for: .deepseek)?.snapshot?.headline?.valueDisplay == "$12.50")
         #expect(coordinator.state(for: .deepseek)?.menuBarValue == "$12.50")
 
-        try coordinator.saveAPIKey("   ", for: .deepseek)
-        #expect(secrets.string(forKey: "deepseekAPIKey") == nil)
+        coordinator.saveAPIKey("   ", for: .deepseek)
+        #expect(store.string(forKey: "deepseekAPIKey") == nil)
         #expect(!coordinator.hasAPIKey(for: .deepseek))
         #expect(coordinator.detectionStatus(for: .deepseek) == .notFound)
         #expect(coordinator.activeServiceID == nil)

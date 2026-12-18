@@ -24,7 +24,6 @@ import Combine
         coordinator: ServiceCoordinator? = nil,
         registry: ServiceRegistry? = nil,
         configStore: any ProviderConfigStore = UserDefaultsConfigStore(),
-        secretStore: any SecretStore = KeychainSecretStore(),
         platform: (any PlatformActions)? = nil,
         startAutomatically: Bool = true,
         scheduler: RefreshScheduler.TestHandler? = nil
@@ -35,7 +34,6 @@ import Combine
         self.coordinator = coordinator ?? ServiceCoordinator(
             registry: registry,
             configStore: configStore,
-            secretStore: secretStore,
             startAutomatically: startAutomatically,
             scheduler: scheduler
         )
@@ -135,14 +133,8 @@ import Combine
     }
 
     func saveAPIKey(_ apiKey: String?, for serviceID: ServiceID) {
-        do {
-            try coordinator.saveAPIKey(apiKey, for: serviceID)
-            preferenceError = nil
-        } catch SecretStoreError.keychain(let status) {
-            preferenceError = "Could not save the API key to Keychain (status \(status)). Check Keychain access and try again."
-        } catch {
-            preferenceError = "Could not save the API key to Keychain. Check Keychain access and try again."
-        }
+        preferenceError = nil
+        coordinator.saveAPIKey(apiKey, for: serviceID)
     }
 
     func isServiceEnabled(_ serviceID: ServiceID) -> Bool {

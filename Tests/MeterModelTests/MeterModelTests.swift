@@ -106,28 +106,6 @@ import MeterCore
     }
 }
 
-private final class ToggleSecretStore: SecretStore, @unchecked Sendable {
-    private let lock = NSLock()
-    private var secrets: [String: String] = [:]
-    var failNextWrite = false
-
-    func string(forKey key: String) -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        return secrets[key]
-    }
-
-    func setString(_ value: String?, forKey key: String) throws {
-        lock.lock()
-        defer { lock.unlock() }
-        if failNextWrite {
-            failNextWrite = false
-            throw SecretStoreError.keychain(-34018)
-        }
-        secrets[key] = value
-    }
-}
-
 @MainActor private final class MockPlatformActions: PlatformActions {
     var chosenFileURL: URL?
     var executablePaths: Set<String> = []
@@ -413,13 +391,13 @@ struct MeterModelTests {
         #expect(model.menuBarConfig.secondarySlot == .auto)
     }
 
-    @Test @MainActor func apiKeySaveClearAndPreferenceErrorHandling() {
-        let secrets = ToggleSecretStore()
+    @Test @MainActor func apiKeySaveAndClear() {
+        let store = InMemoryConfigStore()
         let keyConfig = APIKeyConfig(
-            secretKey: "deepseekAPIKey",
+            defaultsKey: "deepseekAPIKey",
             envVarName: "DEEPSEEK_API_KEY",
             placeholder: "sk-...",
-            helpText: "Stored securely in macOS Keychain"
+            helpText: "Saved in local app settings"
         )
         let provider = ControlledProvider(
             descriptor: .deepseek,
@@ -428,8 +406,7 @@ struct MeterModelTests {
         )
         let model = MeterModel(
             registry: ServiceRegistry(providers: [provider]),
-            configStore: InMemoryConfigStore(),
-            secretStore: secrets,
+            configStore: store,
             platform: MockPlatformActions(),
             startAutomatically: false,
             scheduler: { _, _ in }
@@ -439,21 +416,15 @@ struct MeterModelTests {
         #expect(!model.hasAPIKey(for: .deepseek))
         #expect(model.editingAPIKeyServiceID == nil)
 
-        secrets.failNextWrite = true
-        model.saveAPIKey("sk-test", for: .deepseek)
-        #expect(model.preferenceError?.contains("Keychain") == true)
-        #expect(!model.hasAPIKey(for: .deepseek))
-        #expect(secrets.string(forKey: "deepseekAPIKey") == nil)
-
         model.saveAPIKey("  sk-test-key \n", for: .deepseek)
         #expect(model.preferenceError == nil)
-        #expect(secrets.string(forKey: "deepseekAPIKey") == "sk-test-key")
+        #expect(store.string(forKey: "deepseekAPIKey") == "sk-test-key")
         #expect(model.hasAPIKey(for: .deepseek))
 
         model.saveAPIKey("   ", for: .deepseek)
         #expect(model.preferenceError == nil)
         #expect(!model.hasAPIKey(for: .deepseek))
-        #expect(secrets.string(forKey: "deepseekAPIKey") == nil)
+        #expect(store.string(forKey: "deepseekAPIKey") == nil)
     }
 
     @Test @MainActor func resolvedMenuBarServiceIDsReflectActivityAndDualConfig() async throws {
@@ -465,7 +436,6 @@ struct MeterModelTests {
         let coordinator = ServiceCoordinator(
             registry: ServiceRegistry(providers: [codex, agy, copilot]),
             configStore: InMemoryConfigStore(),
-            secretStore: InMemorySecretStore(),
             startAutomatically: true,
             now: { currentNow },
             scheduler: { _, _ in }

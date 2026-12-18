@@ -257,51 +257,51 @@ struct DeepSeekProviderTests {
     """
 
     @Test @MainActor func providerConfigSpecDescribesAPIKeySetup() {
-        let provider = DeepSeekProvider(secretStore: InMemorySecretStore())
+        let provider = DeepSeekProvider(configStore: InMemoryConfigStore())
         #expect(provider.configSpec.executablePathKey == nil)
         #expect(provider.configSpec.supplementalFile == nil)
         #expect(provider.configSpec.apiKeyConfig == APIKeyConfig(
-            secretKey: "deepseekAPIKey",
+            defaultsKey: "deepseekAPIKey",
             envVarName: "DEEPSEEK_API_KEY",
             placeholder: "sk-...",
-            helpText: "Stored securely in macOS Keychain"
+            helpText: "Saved in local app settings"
         ))
     }
 
-    @Test @MainActor func detectPrefersKeychainThenEnvironmentThenNotFound() {
-        let keychain = InMemorySecretStore(secrets: ["deepseekAPIKey": "sk-keychain"])
+    @Test @MainActor func detectPrefersSettingsThenEnvironmentThenNotFound() {
+        let settings = InMemoryConfigStore(strings: ["deepseekAPIKey": "sk-settings"])
         let both = DeepSeekProvider(
-            secretStore: keychain,
+            configStore: settings,
             environment: { ["DEEPSEEK_API_KEY": "sk-env"] }
         )
-        #expect(both.detect() == .detected(source: "API Key (Keychain)"))
+        #expect(both.detect() == .detected(source: "API Key (Settings)"))
 
         let envOnly = DeepSeekProvider(
-            secretStore: InMemorySecretStore(),
+            configStore: InMemoryConfigStore(),
             environment: { ["DEEPSEEK_API_KEY": "sk-env"] }
         )
         #expect(envOnly.detect() == .detected(source: "DEEPSEEK_API_KEY"))
 
-        let blankStore = InMemorySecretStore(secrets: ["deepseekAPIKey": "   "])
+        let blankStore = InMemoryConfigStore(strings: ["deepseekAPIKey": "   "])
         let envFallback = DeepSeekProvider(
-            secretStore: blankStore,
+            configStore: blankStore,
             environment: { ["DEEPSEEK_API_KEY": "sk-env"] }
         )
         #expect(envFallback.detect() == .detected(source: "DEEPSEEK_API_KEY"))
 
         let none = DeepSeekProvider(
-            secretStore: InMemorySecretStore(),
+            configStore: InMemoryConfigStore(),
             environment: { [:] }
         )
         #expect(none.detect() == .notFound)
     }
 
     @Test @MainActor func fetchUsageSendsAuthorizedRequestAndDecodesSnapshot() async throws {
-        let store = InMemorySecretStore(secrets: ["deepseekAPIKey": "sk-test"])
+        let store = InMemoryConfigStore(strings: ["deepseekAPIKey": "sk-test"])
         let recorder = RequestRecorder()
         let data = Data(successJSON.utf8)
         let provider = DeepSeekProvider(
-            secretStore: store,
+            configStore: store,
             environment: { [:] },
             fetchData: { request in
                 recorder.record(request)
@@ -325,11 +325,11 @@ struct DeepSeekProviderTests {
         #expect(store.string(forKey: "deepseekAPIKey") == "sk-test")
     }
 
-    @Test @MainActor func fetchUsageUsesEnvironmentKeyWhenKeychainEmpty() async throws {
+    @Test @MainActor func fetchUsageUsesEnvironmentKeyWhenSettingsEmpty() async throws {
         let recorder = RequestRecorder()
         let data = Data(successJSON.utf8)
         let provider = DeepSeekProvider(
-            secretStore: InMemorySecretStore(),
+            configStore: InMemoryConfigStore(),
             environment: { ["DEEPSEEK_API_KEY": "sk-env"] },
             fetchData: { request in
                 recorder.record(request)
@@ -343,7 +343,7 @@ struct DeepSeekProviderTests {
     @Test @MainActor func missingAPIKeyThrowsSetupErrorWithRecovery() async {
         let recorder = RequestRecorder()
         let provider = DeepSeekProvider(
-            secretStore: InMemorySecretStore(),
+            configStore: InMemoryConfigStore(),
             environment: { [:] },
             fetchData: { request in
                 recorder.record(request)
@@ -371,11 +371,11 @@ struct DeepSeekProviderTests {
     }
 
     @Test @MainActor func mapsHTTPStatusCodesToProviderErrors() async {
-        let store = InMemorySecretStore(secrets: ["deepseekAPIKey": "sk-test"])
+        let store = InMemoryConfigStore(strings: ["deepseekAPIKey": "sk-test"])
 
         for status in [401, 403] {
             let provider = DeepSeekProvider(
-                secretStore: store,
+                configStore: store,
                 environment: { [:] },
                 fetchData: { _ in (Data(), httpResponse(status: status)) }
             )
@@ -397,7 +397,7 @@ struct DeepSeekProviderTests {
         ]
         for (status, detail) in cases {
             let provider = DeepSeekProvider(
-                secretStore: store,
+                configStore: store,
                 environment: { [:] },
                 fetchData: { _ in (Data(), httpResponse(status: status)) }
             )
@@ -422,10 +422,10 @@ struct DeepSeekProviderTests {
     }
 
     @Test @MainActor func mapsTimeoutNetworkAndMalformedResponses() async {
-        let store = InMemorySecretStore(secrets: ["deepseekAPIKey": "sk-test"])
+        let store = InMemoryConfigStore(strings: ["deepseekAPIKey": "sk-test"])
 
         let timeoutProvider = DeepSeekProvider(
-            secretStore: store,
+            configStore: store,
             environment: { [:] },
             fetchData: { _ in throw URLError(.timedOut) }
         )
@@ -439,7 +439,7 @@ struct DeepSeekProviderTests {
         }
 
         let networkProvider = DeepSeekProvider(
-            secretStore: store,
+            configStore: store,
             environment: { [:] },
             fetchData: { _ in throw URLError(.notConnectedToInternet) }
         )
@@ -454,7 +454,7 @@ struct DeepSeekProviderTests {
         }
 
         let malformedProvider = DeepSeekProvider(
-            secretStore: store,
+            configStore: store,
             environment: { [:] },
             fetchData: { _ in (Data("not-json".utf8), httpResponse(status: 200)) }
         )
@@ -468,31 +468,13 @@ struct DeepSeekProviderTests {
         }
     }
 
-    @Test @MainActor func defaultRegistryIncludesDeepSeekWithInjectedSecretStore() {
-        let store = InMemorySecretStore(secrets: ["deepseekAPIKey": "sk-registry"])
+    @Test @MainActor func defaultRegistryIncludesDeepSeekWithInjectedConfigStore() {
+        let store = InMemoryConfigStore(strings: ["deepseekAPIKey": "sk-registry"])
         let registry = ServiceRegistry.defaultRegistry(
-            configStore: InMemoryConfigStore(),
-            secretStore: store
+            configStore: store
         )
         #expect(registry.providers.compactMap(\.descriptor.id) == [.codex, .antigravity, .copilot, .deepseek])
         #expect(registry.provider(for: .deepseek) is DeepSeekProvider)
         #expect(registry.provider(for: .deepseek)?.descriptor == .deepseek)
-    }
-}
-
-struct SecretStoreTests {
-    @Test func inMemorySecretStoreReadsWritesAndDeletes() throws {
-        let store = InMemorySecretStore()
-        #expect(store.string(forKey: "missing") == nil)
-        try store.setString("secret-1", forKey: "key")
-        #expect(store.string(forKey: "key") == "secret-1")
-        try store.setString("secret-2", forKey: "key")
-        #expect(store.string(forKey: "key") == "secret-2")
-        try store.setString(nil, forKey: "key")
-        #expect(store.string(forKey: "key") == nil)
-
-        let seeded = InMemorySecretStore(secrets: ["a": "1", "b": "2"])
-        #expect(seeded.string(forKey: "a") == "1")
-        #expect(seeded.string(forKey: "b") == "2")
     }
 }
