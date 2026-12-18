@@ -85,6 +85,14 @@ struct ServicePlaceholderView: View {
                 .buttonStyle(.borderedProminent)
                 Button("Try Again") { model.refresh(force: true) }
                     .buttonStyle(.bordered)
+            case .configureAPIKey:
+                Button("Set API Key…") {
+                    model.editingAPIKeyServiceID = descriptor.id
+                    model.showingSettings = true
+                }
+                .buttonStyle(.borderedProminent)
+                Button("Try Again") { model.refresh(force: true) }
+                    .buttonStyle(.bordered)
             case .retryOnly:
                 Button("Try Again") { model.refresh(force: true) }
                     .buttonStyle(.borderedProminent)
@@ -226,8 +234,15 @@ struct EmptyOnboardingView: View {
                                 .foregroundStyle(.tertiary)
                         }
                         Spacer(minLength: 4)
-                        InlineActionButton(title: "Locate…") {
-                            model.chooseExecutable(for: service.id)
+                        if model.configSpec(for: service.id)?.executablePathKey != nil {
+                            InlineActionButton(title: "Locate…") {
+                                model.chooseExecutable(for: service.id)
+                            }
+                        } else if model.configSpec(for: service.id)?.apiKeyConfig != nil {
+                            InlineActionButton(title: "Set Key…") {
+                                model.editingAPIKeyServiceID = service.id
+                                model.showingSettings = true
+                            }
                         }
                         Link(destination: service.descriptor.docsURL) {
                             Image(systemName: "arrow.up.right.square")

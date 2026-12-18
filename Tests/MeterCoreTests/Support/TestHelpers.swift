@@ -111,13 +111,16 @@ final class StubCommandRunner: CommandRunning, @unchecked Sendable {
     }
 
     func resolveNext(remaining: Int) {
-        guard !pendingContinuations.isEmpty else { return }
-        let cont = pendingContinuations.removeFirst()
-        let snapshot = UsageSnapshot(
+        resolveNext(with: UsageSnapshot(
             serviceID: descriptor.id,
             headline: HeadlineMetric(title: "Remaining", remainingPercent: remaining),
             sections: []
-        )
+        ))
+    }
+
+    func resolveNext(with snapshot: UsageSnapshot) {
+        guard !pendingContinuations.isEmpty else { return }
+        let cont = pendingContinuations.removeFirst()
         cont.resume(returning: snapshot)
     }
 

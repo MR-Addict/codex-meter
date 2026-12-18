@@ -4,9 +4,12 @@ import Foundation
 public enum HeadlinePolicy: Hashable, Sendable {
     case windows(preferredGroup: String)
     case allowances(finite: [String], fallback: String)
+    case balance
 
     func select(_ candidates: [HeadlineCandidate]) -> HeadlineCandidate? {
-        let eligible = candidates.filter { !$0.item.isDisabled && ($0.item.remainingPercent != nil || $0.unlimited) }
+        let eligible = candidates.filter {
+            !$0.item.isDisabled && ($0.item.remainingPercent != nil || $0.item.numericValue != nil || $0.unlimited)
+        }
         switch self {
         case .windows(let preferredGroup):
             guard let first = eligible.first(where: { $0.groupKey == preferredGroup }) ?? eligible.first else {
@@ -24,6 +27,10 @@ public enum HeadlinePolicy: Hashable, Sendable {
                 }
             }
             return eligible.first { $0.allowance == fallback }
+        case .balance:
+            return eligible.first {
+                $0.item.numericValue != nil || $0.item.remainingPercent != nil
+            }
         }
     }
 }
@@ -46,6 +53,7 @@ struct HeadlineCandidate {
         HeadlineMetric(
             title: [groupTitle, item.title].compactMap { $0 }.joined(separator: " · "),
             remainingPercent: unlimited ? 100 : item.remainingPercent,
+            numericValue: item.numericValue,
             valueDisplay: item.valueDisplay,
             nearestResetAt: item.resetPolicy.date,
             subtitle: item.resetPolicy == .unavailable ? item.resetPolicy.formattedText() : nil,

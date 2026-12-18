@@ -30,7 +30,12 @@ struct MeterView: View {
 
         if let descriptor = model.activeDescriptor, let state = model.activeState {
             if let snapshot = state.snapshot {
-                UsageContentView(model: model, snapshot: snapshot, now: now)
+                UsageContentView(
+                    model: model,
+                    snapshot: snapshot,
+                    headline: state.effectiveHeadline(now: now),
+                    now: now
+                )
             } else {
                 ServicePlaceholderView(model: model, descriptor: descriptor, state: state)
             }

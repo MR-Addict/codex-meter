@@ -44,8 +44,10 @@ import Combine
 
     private func update() {
         guard let button = item.button else { return }
+        let slotIDs = model.resolvedMenuBarServiceIDs
 
-        guard let descriptor = model.activeDescriptor, let state = model.activeState else {
+        switch slotIDs.count {
+        case 0:
             button.image = icon(for: nil)
             button.title = " —"
             if !model.detectedServices.isEmpty {
@@ -56,25 +58,123 @@ import Combine
                 button.toolTip = "AI Meter — No supported AI tools detected.\nClick to locate a CLI or rescan."
             }
             return
+
+        case 1:
+            let serviceID = slotIDs[0]
+            guard let state = model.state(for: serviceID) else {
+                button.image = icon(for: serviceID)
+                button.title = " —"
+                button.setAccessibilityLabel("AI Meter usage")
+                button.toolTip = "AI Meter — Usage unavailable."
+                return
+            }
+            let descriptor = state.descriptor
+            button.image = icon(for: serviceID)
+            button.title = " " + state.menuBarValue + (state.isStale ? " ·" : "")
+            button.setAccessibilityLabel("\(descriptor.name) usage: \(state.quotaDescription)")
+            let switchHint = model.enabledServices.count > 1 ? "\nClick to view details or switch services." : ""
+            button.toolTip = slotTooltipLine(for: serviceID, includeSwitchHint: true, switchHint: switchHint)
+
+        default:
+            let slots = Array(slotIDs.prefix(2))
+            button.image = makeDualSlotTemplateImage(slots: slots)
+            button.title = ""
+            let labels = slots.map { serviceID -> String in
+                guard let state = model.state(for: serviceID) else {
+                    return "\(serviceID.rawValue) usage: unavailable"
+                }
+                return "\(state.descriptor.name) usage: \(state.quotaDescription)"
+            }
+            button.setAccessibilityLabel(labels.joined(separator: "; "))
+
+            let now = Date()
+            let lines = slots.map {
+                slotTooltipLine(for: $0, includeSwitchHint: false, switchHint: "", now: now)
+            }
+            let hint = "\nClick to view details or switch services."
+            button.toolTip = lines.joined(separator: "\n") + hint
         }
+    }
 
-        button.image = icon(for: descriptor.id)
-        button.title = " " + state.menuBarValue + (state.isStale ? " ·" : "")
-        button.setAccessibilityLabel("\(descriptor.name) usage: \(state.quotaDescription)")
-
-        let switchHint = model.enabledServices.count > 1 ? "\nClick to view details or switch services." : ""
+    private func slotTooltipLine(
+        for serviceID: ServiceID,
+        includeSwitchHint: Bool,
+        switchHint: String,
+        now: Date = Date()
+    ) -> String {
+        guard let state = model.state(for: serviceID) else {
+            return "AI Meter — Usage unavailable."
+        }
+        let descriptor = state.descriptor
         let planSuffix = state.snapshot?.planName.map { " (\($0))" } ?? ""
+        let quota = state.quotaDescription(now: now)
         if let error = state.error, state.snapshot != nil {
-            button.toolTip = "\(descriptor.name)\(planSuffix): \(state.quotaDescription), showing last known usage.\n\(error)"
-        } else if let reset = state.snapshot?.resetSummary() {
-            button.toolTip = "\(descriptor.name)\(planSuffix): \(state.quotaDescription)\n\(reset)\(switchHint)"
+            return "\(descriptor.name)\(planSuffix): \(quota), showing last known usage.\n\(error)\((includeSwitchHint ? switchHint : ""))"
+        } else if let reset = state.effectiveHeadline(now: now)?.detailText(now: now) {
+            return "\(descriptor.name)\(planSuffix): \(quota)\n\(reset)\(includeSwitchHint ? switchHint : "")"
         } else if let error = state.error {
-            button.toolTip = "\(descriptor.name) usage unavailable.\n\(error)"
+            return "\(descriptor.name) usage unavailable.\n\(error)\(includeSwitchHint ? switchHint : "")"
         } else if state.snapshot != nil {
-            button.toolTip = "\(descriptor.name)\(planSuffix): \(state.quotaDescription)\(switchHint)"
+            return "\(descriptor.name)\(planSuffix): \(quota)\(includeSwitchHint ? switchHint : "")"
         } else {
-            button.toolTip = state.refreshing ? "\(descriptor.name): connecting…" : "\(descriptor.name) usage"
+            return state.refreshing ? "\(descriptor.name): connecting…" : "\(descriptor.name) usage"
         }
+    }
+
+    private func makeDualSlotTemplateImage(slots: [ServiceID]) -> NSImage {
+        let iconSize: CGFloat = 16
+        let iconInset: CGFloat = 0.5
+        let iconTextGap: CGFloat = 4
+        let slotGap: CGFloat = 10
+        let canvasHeight: CGFloat = 18
+
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.black,
+        ]
+        let values = slots.map { serviceID -> String in
+            guard let state = model.state(for: serviceID) else { return "—" }
+            return state.menuBarValue + (state.isStale ? " ·" : "")
+        }
+        let textSizes = values.map { ($0 as NSString).size(withAttributes: attributes) }
+        var canvasWidth: CGFloat = 0
+        for index in 0..<slots.count {
+            if index > 0 { canvasWidth += slotGap }
+            canvasWidth += iconSize + iconTextGap + textSizes[index].width
+        }
+        canvasWidth = ceil(canvasWidth)
+
+        let image = NSImage(size: NSSize(width: canvasWidth, height: canvasHeight), flipped: true) { _ in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            NSColor.black.setStroke()
+            NSColor.black.setFill()
+
+            var x: CGFloat = 0
+            for (index, serviceID) in slots.enumerated() {
+                if index > 0 { x += slotGap }
+                let appearance = ServiceAppearance.resolve(serviceID)
+                let iconRect = CGRect(
+                    x: x + iconInset,
+                    y: (canvasHeight - iconSize) / 2 + iconInset,
+                    width: iconSize - iconInset * 2,
+                    height: iconSize - iconInset * 2
+                )
+                appearance.drawInContext(ctx, rect: iconRect)
+                x += iconSize + iconTextGap
+
+                let size = textSizes[index]
+                let textY = (canvasHeight - size.height) / 2
+                (values[index] as NSString).draw(
+                    at: CGPoint(x: x, y: textY),
+                    withAttributes: attributes
+                )
+                x += size.width
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 
     @objc private func togglePopover() {

@@ -7,8 +7,9 @@ A lightweight macOS menu bar app for monitoring AI coding tool usage limits and 
 - **OpenAI Codex** (`codex` CLI)
 - **Google Antigravity** (`agy` CLI)
 - **GitHub Copilot** (`gh` CLI)
+- **DeepSeek** (API key stored in Keychain or provided via `DEEPSEEK_API_KEY`)
 
-Automatically detects installed CLIs, shows one active readout in the menu bar, and lets you switch services from the popover (`⌘1`, `⌘2`, …).
+Automatically detects installed CLIs, tracks active usage automatically, and displays a single or dual menu bar readout. You can switch services from the popover (`⌘1`, `⌘2`, …).
 
 ## Screenshots
 

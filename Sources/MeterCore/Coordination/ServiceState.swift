@@ -10,6 +10,8 @@ import Combine
     @Published public private(set) var failure: ProviderError?
     @Published public private(set) var refreshing = false
     @Published public private(set) var retryAt: Date?
+    @Published public private(set) var activeFocus: UsageActivityChange?
+    @Published public private(set) var lastActivityAt: Date?
 
     public init(descriptor: ServiceDescriptor) {
         self.descriptor = descriptor
@@ -19,14 +21,47 @@ import Combine
         error != nil && snapshot != nil
     }
 
-    public var menuBarValue: String {
-        guard let headline = snapshot?.headline, headline.remainingPercent != nil else { return "—" }
+    public func effectiveHeadline(
+        now: Date = Date(),
+        timeout: TimeInterval = UsageActivityTracker.activeFocusTimeout
+    ) -> HeadlineMetric? {
+        if let snapshot,
+           let activeFocus,
+           let focused = UsageActivityTracker.makeActiveHeadline(
+               from: snapshot,
+               focus: activeFocus,
+               now: now,
+               timeout: timeout
+           ) {
+            return focused
+        }
+        return snapshot?.headline
+    }
+
+    public func isRecentlyActive(
+        now: Date = Date(),
+        timeout: TimeInterval = UsageActivityTracker.activeFocusTimeout
+    ) -> Bool {
+        guard let lastActivityAt else { return false }
+        return now >= lastActivityAt && now.timeIntervalSince(lastActivityAt) < timeout
+    }
+
+    public func menuBarValue(now: Date = Date()) -> String {
+        guard let headline = effectiveHeadline(now: now), headline.isAvailable else { return "—" }
         return headline.valueDisplay
     }
 
-    public var quotaDescription: String {
-        guard let headline = snapshot?.headline else { return "Usage unavailable" }
+    public var menuBarValue: String {
+        menuBarValue(now: Date())
+    }
+
+    public func quotaDescription(now: Date = Date()) -> String {
+        guard let headline = effectiveHeadline(now: now) else { return "Usage unavailable" }
         return "\(headline.title) · \(headline.valueDisplay)"
+    }
+
+    public var quotaDescription: String {
+        quotaDescription(now: Date())
     }
 
     public var title: String {
@@ -49,6 +84,23 @@ import Combine
     }
 
     public func succeed(_ value: UsageSnapshot, now: Date = Date()) {
+        if let change = UsageActivityTracker.detectConsumption(
+            previous: snapshot,
+            current: value,
+            now: now
+        ) {
+            activeFocus = change
+            lastActivityAt = change.detectedAt
+        } else if let existing = activeFocus,
+                  !existing.isActive(at: now)
+                    || UsageActivityTracker.makeActiveHeadline(
+                        from: value,
+                        focus: existing,
+                        now: now
+                    ) == nil {
+            activeFocus = nil
+        }
+
         snapshot = value
         lastSuccess = now
         error = nil

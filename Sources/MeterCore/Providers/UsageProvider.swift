@@ -26,14 +26,40 @@ public struct SupplementalFileConfig: Equatable, Sendable {
     }
 }
 
+/// Optional API key configuration exposed in Settings (e.g., DeepSeek).
+public struct APIKeyConfig: Equatable, Sendable {
+    public let secretKey: String
+    public let envVarName: String
+    public let placeholder: String
+    public let helpText: String
+
+    public init(
+        secretKey: String,
+        envVarName: String,
+        placeholder: String,
+        helpText: String
+    ) {
+        self.secretKey = secretKey
+        self.envVarName = envVarName
+        self.placeholder = placeholder
+        self.helpText = helpText
+    }
+}
+
 /// Declarative configuration schema for a provider.
 public struct ProviderConfigSpec: Equatable, Sendable {
-    public let executablePathKey: String
+    public let executablePathKey: String?
     public let supplementalFile: SupplementalFileConfig?
+    public let apiKeyConfig: APIKeyConfig?
 
-    public init(executablePathKey: String, supplementalFile: SupplementalFileConfig? = nil) {
+    public init(
+        executablePathKey: String?,
+        supplementalFile: SupplementalFileConfig? = nil,
+        apiKeyConfig: APIKeyConfig? = nil
+    ) {
         self.executablePathKey = executablePathKey
         self.supplementalFile = supplementalFile
+        self.apiKeyConfig = apiKeyConfig
     }
 }
 

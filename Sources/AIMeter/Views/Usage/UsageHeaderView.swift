@@ -44,6 +44,8 @@ struct UsageHeaderView: View {
             }
 
             HeaderIconButton(symbol: "gearshape", help: "Settings") {
+                model.editingAPIKeyServiceID = nil
+                model.apiKeyDraft = ""
                 model.showingSettings = true
             }
         }

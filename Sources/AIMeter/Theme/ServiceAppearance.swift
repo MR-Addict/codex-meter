@@ -148,6 +148,17 @@ struct ServiceAppearance {
             borderOpacity: 0.12,
             makePath: copilotPath
         ),
+        .deepseek: ServiceAppearance(
+            drawMode: .fill,
+            accentColor: Color(red: 0.30, green: 0.42, blue: 1.0),
+            badgeGradient: LinearGradient(
+                colors: [Color(red: 0.36, green: 0.50, blue: 1.0), Color(red: 0.20, green: 0.29, blue: 0.90)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            borderOpacity: 0.12,
+            makePath: deepseekPath
+        ),
     ]
 
     // MARK: - Vector Brand Marks
@@ -248,6 +259,37 @@ struct ServiceAppearance {
             in: scaledRect(13.7, 11.0, 2.2, 4.0),
             cornerSize: CGSize(width: 1.1 * s, height: 1.1 * s)
         )
+        return path
+    }
+
+    /// Minimalist whale silhouette with a raised tail fluke (DeepSeek mark).
+    static func deepseekPath(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 24.0
+        let ox = rect.midX - 12.0 * s
+        let oy = rect.midY - 12.0 * s
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: ox + x * s, y: oy + y * s)
+        }
+
+        var path = Path()
+        // Snout and forehead rising into the rounded back.
+        path.move(to: pt(2.5, 14.0))
+        path.addCurve(to: pt(5.6, 8.8), control1: pt(2.5, 11.6), control2: pt(3.7, 9.4))
+        path.addCurve(to: pt(12.6, 8.3), control1: pt(7.5, 8.3), control2: pt(10.2, 7.9))
+        path.addCurve(to: pt(16.1, 10.6), control1: pt(14.2, 8.6), control2: pt(15.2, 9.5))
+        // Tail stem sweeping up to the left fluke tip.
+        path.addCurve(to: pt(17.2, 4.6), control1: pt(16.9, 8.9), control2: pt(16.4, 6.4))
+        // Notch between the two raised fluke lobes.
+        path.addCurve(to: pt(19.2, 6.9), control1: pt(18.0, 5.3), control2: pt(18.7, 6.2))
+        // Right fluke tip.
+        path.addCurve(to: pt(21.8, 4.8), control1: pt(19.9, 6.2), control2: pt(21.0, 5.0))
+        // Right fluke outer edge descending back into the tail stem.
+        path.addCurve(to: pt(18.4, 11.2), control1: pt(22.4, 6.8), control2: pt(20.2, 9.4))
+        // Belly curving back toward the head.
+        path.addCurve(to: pt(13.4, 17.0), control1: pt(17.0, 12.9), control2: pt(15.4, 15.6))
+        path.addCurve(to: pt(8.0, 17.2), control1: pt(11.4, 17.7), control2: pt(9.6, 17.5))
+        path.addCurve(to: pt(2.5, 14.0), control1: pt(5.4, 16.6), control2: pt(3.2, 15.8))
+        path.closeSubpath()
         return path
     }
 

@@ -6,6 +6,8 @@ import Combine
 /// with `PlatformActions` (AppKit / ServiceManagement side effects) and ephemeral UI state.
 @MainActor final class MeterModel: ObservableObject {
     @Published var showingSettings = false
+    @Published var editingAPIKeyServiceID: ServiceID?
+    @Published var apiKeyDraft = ""
     @Published var toggledSectionIDs: Set<String> = []
     @Published var loginEnabled: Bool
     @Published var preferenceError: String?
@@ -22,6 +24,7 @@ import Combine
         coordinator: ServiceCoordinator? = nil,
         registry: ServiceRegistry? = nil,
         configStore: any ProviderConfigStore = UserDefaultsConfigStore(),
+        secretStore: any SecretStore = KeychainSecretStore(),
         platform: (any PlatformActions)? = nil,
         startAutomatically: Bool = true,
         scheduler: RefreshScheduler.TestHandler? = nil
@@ -32,6 +35,7 @@ import Combine
         self.coordinator = coordinator ?? ServiceCoordinator(
             registry: registry,
             configStore: configStore,
+            secretStore: secretStore,
             startAutomatically: startAutomatically,
             scheduler: scheduler
         )
@@ -69,6 +73,77 @@ import Combine
     var activeServiceID: ServiceID? { coordinator.activeServiceID }
     var activeDescriptor: ServiceDescriptor? { coordinator.activeDescriptor }
     var activeState: ServiceState? { coordinator.activeState }
+    var menuBarConfig: MenuBarDisplayConfig { coordinator.menuBarConfig }
+    var resolvedMenuBarServiceIDs: [ServiceID] { coordinator.resolvedMenuBarServiceIDs() }
+
+    func setMenuBarConfig(_ config: MenuBarDisplayConfig) {
+        coordinator.setMenuBarConfig(config)
+    }
+
+    func setMenuBarDisplayMode(_ mode: MenuBarDisplayMode) {
+        var config = coordinator.menuBarConfig
+        config.mode = mode
+        if mode == .dual,
+           case .service(let primaryID) = config.primarySlot,
+           case .service(let secondaryID) = config.secondarySlot,
+           primaryID == secondaryID {
+            config.secondarySlot = .auto
+        }
+        coordinator.setMenuBarConfig(config)
+    }
+
+    func setPrimaryMenuBarSlot(_ target: MenuBarSlotTarget) {
+        var config = coordinator.menuBarConfig
+        let previous = config.primarySlot
+        config.primarySlot = target
+        if config.mode == .dual,
+           case .service(let newID) = target,
+           case .service(let secondaryID) = config.secondarySlot,
+           newID == secondaryID {
+            if case .service(let oldID) = previous, oldID != newID {
+                config.secondarySlot = previous
+            } else {
+                config.secondarySlot = .auto
+            }
+        }
+        coordinator.setMenuBarConfig(config)
+    }
+
+    func setSecondaryMenuBarSlot(_ target: MenuBarSlotTarget) {
+        var config = coordinator.menuBarConfig
+        let previous = config.secondarySlot
+        config.secondarySlot = target
+        if config.mode == .dual,
+           case .service(let newID) = target,
+           case .service(let primaryID) = config.primarySlot,
+           newID == primaryID {
+            if case .service(let oldID) = previous, oldID != newID {
+                config.primarySlot = previous
+            } else {
+                config.primarySlot = .auto
+            }
+        }
+        coordinator.setMenuBarConfig(config)
+    }
+
+    func isServiceRecentlyActive(_ serviceID: ServiceID, now: Date = Date()) -> Bool {
+        coordinator.state(for: serviceID)?.isRecentlyActive(now: now) ?? false
+    }
+
+    func hasAPIKey(for serviceID: ServiceID) -> Bool {
+        coordinator.hasAPIKey(for: serviceID)
+    }
+
+    func saveAPIKey(_ apiKey: String?, for serviceID: ServiceID) {
+        do {
+            try coordinator.saveAPIKey(apiKey, for: serviceID)
+            preferenceError = nil
+        } catch SecretStoreError.keychain(let status) {
+            preferenceError = "Could not save the API key to Keychain (status \(status)). Check Keychain access and try again."
+        } catch {
+            preferenceError = "Could not save the API key to Keychain. Check Keychain access and try again."
+        }
+    }
 
     func isServiceEnabled(_ serviceID: ServiceID) -> Bool {
         coordinator.isServiceEnabled(serviceID)
@@ -106,6 +181,8 @@ import Combine
     func popoverDidShow() { coordinator.popoverDidShow() }
     func popoverDidClose() {
         showingSettings = false
+        editingAPIKeyServiceID = nil
+        apiKeyDraft = ""
         coordinator.popoverDidClose()
     }
 
@@ -126,7 +203,8 @@ import Combine
     // MARK: - Preferences & Platform Actions
 
     func chooseExecutable(for serviceID: ServiceID) {
-        guard let provider = coordinator.registry.provider(for: serviceID) else { return }
+        guard let provider = coordinator.registry.provider(for: serviceID),
+              provider.configSpec.executablePathKey != nil else { return }
         let descriptor = provider.descriptor
         isPresentingPanel = true
         defer { isPresentingPanel = false }

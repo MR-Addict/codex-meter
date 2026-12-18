@@ -4,6 +4,7 @@ import MeterCore
 struct UsageContentView: View {
     @ObservedObject var model: MeterModel
     let snapshot: UsageSnapshot
+    let headline: HeadlineMetric?
     let now: Date
 
     var body: some View {
@@ -11,7 +12,7 @@ struct UsageContentView: View {
         let collapsibleSections = snapshot.sections.filter(\.isCollapsible)
 
         VStack(spacing: 9) {
-            if let headline = snapshot.headline {
+            if let headline {
                 compactHero(headline)
             }
 
@@ -34,29 +35,60 @@ struct UsageContentView: View {
 
     private func compactHero(_ headline: HeadlineMetric) -> some View {
         let remaining = headline.remainingPercent
-        let tint = MeterTheme.quotaColor(for: remaining ?? 100)
+        let isBalance = remaining == nil && headline.isAvailable
+        let percentTint = MeterTheme.quotaColor(for: remaining ?? 100)
+        let balanceTint = balanceColor(for: headline)
+        let valueColor: Color = isBalance
+            ? balanceTint
+            : (remaining == nil ? Color.secondary : percentTint)
         return HStack(spacing: 11) {
-            ZStack {
-                Circle()
-                    .stroke(Color.primary.opacity(0.09), lineWidth: 4)
-                Circle()
-                    .trim(from: 0, to: max(0.001, CGFloat(remaining ?? 0) / 100))
-                    .stroke(tint, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
+            if isBalance {
+                ZStack {
+                    Circle()
+                        .fill(balanceTint.opacity(0.14))
+                    Circle()
+                        .strokeBorder(balanceTint.opacity(0.22), lineWidth: 1)
+                    Image(systemName: "creditcard.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(balanceTint)
+                }
+                .frame(width: 38, height: 38)
+                .accessibilityHidden(true)
+            } else {
+                ZStack {
+                    Circle()
+                        .stroke(Color.primary.opacity(0.09), lineWidth: 4)
+                    Circle()
+                        .trim(from: 0, to: max(0.001, CGFloat(remaining ?? 0) / 100))
+                        .stroke(percentTint, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+                .frame(width: 38, height: 38)
+                .accessibilityHidden(true)
             }
-            .frame(width: 38, height: 38)
-            .accessibilityHidden(true)
 
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Text(headline.valueDisplay)
                     .font(.system(size: 21, weight: .semibold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(remaining == nil ? Color.secondary : tint)
+                    .foregroundStyle(valueColor)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(headline.title)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 5) {
+                        Text(headline.title)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        if headline.isActiveFocus {
+                            Text("Active")
+                                .font(.system(size: 8.5, weight: .semibold))
+                                .foregroundStyle(MeterTheme.healthyGreen)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(
+                                    Capsule().fill(MeterTheme.healthyGreen.opacity(0.14))
+                                )
+                        }
+                    }
                     if let detail = headline.detailText(now: now) {
                         Text(detail)
                             .font(.system(size: 10))
@@ -69,6 +101,17 @@ struct UsageContentView: View {
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
         .background(MeterTheme.cardBackground)
+    }
+
+    private func balanceColor(for headline: HeadlineMetric) -> Color {
+        let value = headline.numericValue ?? 0
+        if !headline.isAvailable || value <= 0 || headline.subtitle == "Insufficient balance" {
+            return .red
+        }
+        if value < 5 {
+            return .orange
+        }
+        return MeterTheme.healthyGreen
     }
 
     @ViewBuilder
@@ -151,8 +194,8 @@ struct UsageContentView: View {
                             .frame(width: 42, height: 4)
                     }
 
-                    Text(summary.map { "\($0)%" } ?? "—")
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                    Text(summary.map { "\($0)%" } ?? section.items.first?.valueDisplay ?? "—")
+                        .font(.system(size: summary == nil ? 12 : 11.5, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(summary == nil ? Color.secondary : tint)
                         .frame(minWidth: 32, alignment: .trailing)

@@ -47,12 +47,21 @@ import MeterCore
     init(
         descriptor: ServiceDescriptor,
         detected: Bool = true,
-        supplementalFile: SupplementalFileConfig? = nil
+        supplementalFile: SupplementalFileConfig? = nil,
+        apiKeyConfig: APIKeyConfig? = nil,
+        executablePathKey: String? = nil
     ) {
         self.descriptor = descriptor
+        let resolvedExecutableKey: String?
+        if apiKeyConfig != nil {
+            resolvedExecutableKey = executablePathKey
+        } else {
+            resolvedExecutableKey = executablePathKey ?? "\(descriptor.id.rawValue)Path"
+        }
         self.configSpec = ProviderConfigSpec(
-            executablePathKey: "\(descriptor.id.rawValue)Path",
-            supplementalFile: supplementalFile
+            executablePathKey: resolvedExecutableKey,
+            supplementalFile: supplementalFile,
+            apiKeyConfig: apiKeyConfig
         )
         self.detected = detected
     }
@@ -72,13 +81,16 @@ import MeterCore
     }
 
     func resolveNext(remaining: Int) {
-        guard !pendingContinuations.isEmpty else { return }
-        let cont = pendingContinuations.removeFirst()
-        let snapshot = UsageSnapshot(
+        resolveNext(with: UsageSnapshot(
             serviceID: descriptor.id,
             headline: HeadlineMetric(title: "Remaining", remainingPercent: remaining),
             sections: []
-        )
+        ))
+    }
+
+    func resolveNext(with snapshot: UsageSnapshot) {
+        guard !pendingContinuations.isEmpty else { return }
+        let cont = pendingContinuations.removeFirst()
         cont.resume(returning: snapshot)
     }
 
@@ -91,6 +103,28 @@ import MeterCore
 
     func resetClient() {
         shutdown()
+    }
+}
+
+private final class ToggleSecretStore: SecretStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var secrets: [String: String] = [:]
+    var failNextWrite = false
+
+    func string(forKey key: String) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return secrets[key]
+    }
+
+    func setString(_ value: String?, forKey key: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        if failNextWrite {
+            failNextWrite = false
+            throw SecretStoreError.keychain(-34018)
+        }
+        secrets[key] = value
     }
 }
 
@@ -329,6 +363,167 @@ struct MeterModelTests {
         #expect(platform.terminated)
     }
 
+    @Test @MainActor func menuBarConfigurationModesAndSlotSwapping() {
+        let codex = ControlledProvider(descriptor: .codex, detected: true)
+        let agy = ControlledProvider(descriptor: .antigravity, detected: true)
+        let copilot = ControlledProvider(descriptor: .copilot, detected: true)
+        let store = InMemoryConfigStore()
+        let model = MeterModel(
+            registry: ServiceRegistry(providers: [codex, agy, copilot]),
+            configStore: store,
+            platform: MockPlatformActions(),
+            startAutomatically: false,
+            scheduler: { _, _ in }
+        )
+        defer { model.stop() }
+
+        #expect(model.menuBarConfig == MenuBarDisplayConfig())
+
+        model.setMenuBarDisplayMode(.dual)
+        #expect(model.menuBarConfig.mode == .dual)
+        #expect(store.string(forKey: MenuBarDisplayConfig.modeKey) == "dual")
+
+        model.setPrimaryMenuBarSlot(.service(.codex))
+        model.setSecondaryMenuBarSlot(.service(.antigravity))
+        #expect(model.menuBarConfig.primarySlot == .service(.codex))
+        #expect(model.menuBarConfig.secondarySlot == .service(.antigravity))
+
+        // Picking the secondary's service in the primary slot swaps fixed slots.
+        model.setPrimaryMenuBarSlot(.service(.antigravity))
+        #expect(model.menuBarConfig.primarySlot == .service(.antigravity))
+        #expect(model.menuBarConfig.secondarySlot == .service(.codex))
+
+        // Picking the primary's service in the secondary slot swaps them back.
+        model.setSecondaryMenuBarSlot(.service(.antigravity))
+        #expect(model.menuBarConfig.primarySlot == .service(.codex))
+        #expect(model.menuBarConfig.secondarySlot == .service(.antigravity))
+
+        model.setMenuBarDisplayMode(.single)
+        #expect(model.menuBarConfig.mode == .single)
+        #expect(store.string(forKey: MenuBarDisplayConfig.modeKey) == "single")
+
+        // Duplicate persisted slots are normalized when switching back to dual.
+        model.setMenuBarConfig(MenuBarDisplayConfig(
+            mode: .single,
+            primarySlot: .service(.copilot),
+            secondarySlot: .service(.copilot)
+        ))
+        model.setMenuBarDisplayMode(.dual)
+        #expect(model.menuBarConfig.primarySlot == .service(.copilot))
+        #expect(model.menuBarConfig.secondarySlot == .auto)
+    }
+
+    @Test @MainActor func apiKeySaveClearAndPreferenceErrorHandling() {
+        let secrets = ToggleSecretStore()
+        let keyConfig = APIKeyConfig(
+            secretKey: "deepseekAPIKey",
+            envVarName: "DEEPSEEK_API_KEY",
+            placeholder: "sk-...",
+            helpText: "Stored securely in macOS Keychain"
+        )
+        let provider = ControlledProvider(
+            descriptor: .deepseek,
+            detected: true,
+            apiKeyConfig: keyConfig
+        )
+        let model = MeterModel(
+            registry: ServiceRegistry(providers: [provider]),
+            configStore: InMemoryConfigStore(),
+            secretStore: secrets,
+            platform: MockPlatformActions(),
+            startAutomatically: false,
+            scheduler: { _, _ in }
+        )
+        defer { model.stop() }
+
+        #expect(!model.hasAPIKey(for: .deepseek))
+        #expect(model.editingAPIKeyServiceID == nil)
+
+        secrets.failNextWrite = true
+        model.saveAPIKey("sk-test", for: .deepseek)
+        #expect(model.preferenceError?.contains("Keychain") == true)
+        #expect(!model.hasAPIKey(for: .deepseek))
+        #expect(secrets.string(forKey: "deepseekAPIKey") == nil)
+
+        model.saveAPIKey("  sk-test-key \n", for: .deepseek)
+        #expect(model.preferenceError == nil)
+        #expect(secrets.string(forKey: "deepseekAPIKey") == "sk-test-key")
+        #expect(model.hasAPIKey(for: .deepseek))
+
+        model.saveAPIKey("   ", for: .deepseek)
+        #expect(model.preferenceError == nil)
+        #expect(!model.hasAPIKey(for: .deepseek))
+        #expect(secrets.string(forKey: "deepseekAPIKey") == nil)
+    }
+
+    @Test @MainActor func resolvedMenuBarServiceIDsReflectActivityAndDualConfig() async throws {
+        let origin = Date(timeIntervalSince1970: 1_700_000_000)
+        var currentNow = origin
+        let codex = ControlledProvider(descriptor: .codex, detected: true)
+        let agy = ControlledProvider(descriptor: .antigravity, detected: true)
+        let copilot = ControlledProvider(descriptor: .copilot, detected: true)
+        let coordinator = ServiceCoordinator(
+            registry: ServiceRegistry(providers: [codex, agy, copilot]),
+            configStore: InMemoryConfigStore(),
+            secretStore: InMemorySecretStore(),
+            startAutomatically: true,
+            now: { currentNow },
+            scheduler: { _, _ in }
+        )
+        let model = MeterModel(
+            coordinator: coordinator,
+            platform: MockPlatformActions(),
+            startAutomatically: false
+        )
+        defer { model.stop() }
+
+        try await waitUntil {
+            codex.fetchCount == 1 && agy.fetchCount == 1 && copilot.fetchCount == 1
+        }
+        codex.resolveNext(with: quotaSnapshot(.codex, remaining: 90, at: origin))
+        agy.resolveNext(with: quotaSnapshot(.antigravity, remaining: 80, at: origin))
+        copilot.resolveNext(with: quotaSnapshot(.copilot, remaining: 70, at: origin))
+        try await waitUntil {
+            model.state(for: .codex)?.refreshing == false
+                && model.state(for: .antigravity)?.refreshing == false
+                && model.state(for: .copilot)?.refreshing == false
+        }
+
+        #expect(model.activeServiceID == .codex)
+        #expect(model.resolvedMenuBarServiceIDs == [.codex])
+
+        model.setPrimaryMenuBarSlot(.service(.copilot))
+        #expect(model.resolvedMenuBarServiceIDs == [.copilot])
+
+        model.setMenuBarConfig(MenuBarDisplayConfig(
+            mode: .dual,
+            primarySlot: .auto,
+            secondarySlot: .auto
+        ))
+        #expect(model.resolvedMenuBarServiceIDs == [.codex, .antigravity])
+
+        currentNow = origin.addingTimeInterval(60)
+        coordinator.refreshAllMonitored(force: true)
+        try await waitUntil {
+            codex.fetchCount == 2 && agy.fetchCount == 2 && copilot.fetchCount == 2
+        }
+        codex.resolveNext(with: quotaSnapshot(.codex, remaining: 90, at: currentNow))
+        agy.resolveNext(with: quotaSnapshot(.antigravity, remaining: 60, at: currentNow))
+        copilot.resolveNext(with: quotaSnapshot(.copilot, remaining: 70, at: currentNow))
+        try await waitUntil {
+            model.state(for: .codex)?.refreshing == false
+                && model.state(for: .antigravity)?.refreshing == false
+                && model.state(for: .copilot)?.refreshing == false
+        }
+
+        #expect(model.isServiceRecentlyActive(.antigravity, now: currentNow))
+        #expect(!model.isServiceRecentlyActive(.codex, now: currentNow))
+        #expect(model.resolvedMenuBarServiceIDs == [.antigravity, .codex])
+
+        let expired = currentNow.addingTimeInterval(UsageActivityTracker.activeFocusTimeout)
+        #expect(!model.isServiceRecentlyActive(.antigravity, now: expired))
+    }
+
     @Test func launchAtLoginAgentWritesAndRemovesPlist() throws {
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("ai-meter-launch-agent-\(UUID().uuidString)", isDirectory: true)
@@ -361,6 +556,24 @@ struct MeterModelTests {
         #expect(!FileManager.default.fileExists(atPath: agent.plistURL.path))
         #expect(cleanupCalls == 2)
     }
+}
+
+private func quotaSnapshot(_ serviceID: ServiceID, remaining: Int, at date: Date) -> UsageSnapshot {
+    UsageSnapshot(
+        serviceID: serviceID,
+        fetchedAt: date,
+        headline: HeadlineMetric(
+            title: "5-hour",
+            remainingPercent: remaining,
+            sectionID: "sec",
+            itemID: "5h"
+        ),
+        sections: [
+            QuotaSection(id: "sec", title: "Quota", items: [
+                QuotaItem(id: "5h", title: "5-hour", remainingPercent: remaining),
+            ]),
+        ]
+    )
 }
 
 private struct WaitTimeout: Error {}

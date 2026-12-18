@@ -22,6 +22,7 @@ public enum ErrorCategory: String, Equatable, Sendable {
 public enum ProviderRecoveryKind: Equatable, Sendable {
     case locateExecutable
     case copyLoginCommand(String)
+    case configureAPIKey
     case retryOnly
 }
 
@@ -56,6 +57,26 @@ public struct ProviderError: Error, LocalizedError, Equatable, Sendable {
             message: "Install \(serviceName) CLI (`\(executableName)`), or choose its executable below.",
             symbol: "terminal",
             recovery: .locateExecutable
+        )
+    }
+
+    public static func missingAPIKey(serviceName: String, envVarName: String) -> ProviderError {
+        ProviderError(
+            category: .setup,
+            title: "\(serviceName) API key not set",
+            message: "Add your \(serviceName) API key in Settings, or set \(envVarName) in your environment.",
+            symbol: "key",
+            recovery: .configureAPIKey
+        )
+    }
+
+    public static func invalidAPIKey(serviceName: String, detail: String? = nil) -> ProviderError {
+        ProviderError(
+            category: .auth,
+            title: "Invalid API key",
+            message: detail ?? "\(serviceName) rejected the API key. Update it in Settings, then refresh.",
+            symbol: "key",
+            recovery: .configureAPIKey
         )
     }
 

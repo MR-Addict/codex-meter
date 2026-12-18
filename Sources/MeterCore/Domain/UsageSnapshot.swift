@@ -69,6 +69,7 @@ public enum ResetFormatter {
 public struct HeadlineMetric: Equatable, Sendable {
     public let title: String
     public let remainingPercent: Int?
+    public let numericValue: Double?
     public let valueDisplay: String
     public let nearestResetAt: Date?
     public let sectionID: String?
@@ -76,24 +77,33 @@ public struct HeadlineMetric: Equatable, Sendable {
     static let unavailable = HeadlineMetric(title: "Primary quota", remainingPercent: nil)
 
     public let subtitle: String?
+    public let isAvailable: Bool
+    public let isActiveFocus: Bool
 
     public init(
         title: String,
         remainingPercent: Int?,
+        numericValue: Double? = nil,
         valueDisplay: String? = nil,
         nearestResetAt: Date? = nil,
         subtitle: String? = nil,
         sectionID: String? = nil,
-        itemID: String? = nil
+        itemID: String? = nil,
+        isAvailable: Bool? = nil,
+        isActiveFocus: Bool = false
     ) {
         let clamped = remainingPercent.map { max(0, min(100, $0)) }
+        let resolvedNumericValue = numericValue ?? clamped.map(Double.init)
         self.title = title
         self.remainingPercent = clamped
+        self.numericValue = resolvedNumericValue
         self.valueDisplay = valueDisplay ?? clamped.map { "\($0)%" } ?? "Unavailable"
         self.nearestResetAt = nearestResetAt
         self.sectionID = sectionID
         self.itemID = itemID
         self.subtitle = subtitle
+        self.isAvailable = isAvailable ?? (clamped != nil || resolvedNumericValue != nil)
+        self.isActiveFocus = isActiveFocus
     }
 
     public func detailText(now: Date = Date()) -> String? {
@@ -110,6 +120,7 @@ public struct QuotaItem: Identifiable, Equatable, Sendable {
     public let title: String
     public let tag: String?
     public let remainingPercent: Int?
+    public let numericValue: Double?
     public let valueDisplay: String
     public let resetPolicy: ResetDisplayPolicy
     public let isDisabled: Bool
@@ -119,6 +130,7 @@ public struct QuotaItem: Identifiable, Equatable, Sendable {
         title: String,
         tag: String? = nil,
         remainingPercent: Int?,
+        numericValue: Double? = nil,
         valueDisplay: String? = nil,
         resetPolicy: ResetDisplayPolicy = .none,
         isDisabled: Bool = false
@@ -128,6 +140,7 @@ public struct QuotaItem: Identifiable, Equatable, Sendable {
         self.title = title
         self.tag = tag
         self.remainingPercent = clamped
+        self.numericValue = numericValue ?? clamped.map(Double.init)
         self.valueDisplay = valueDisplay ?? (isDisabled ? "Inactive" : (clamped.map { "\($0)%" } ?? "Unavailable"))
         self.resetPolicy = resetPolicy
         self.isDisabled = isDisabled

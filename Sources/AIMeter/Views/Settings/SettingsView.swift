@@ -8,6 +8,8 @@ struct SettingsView: View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
                 HeaderIconButton(symbol: "chevron.left", help: "Back to usage") {
+                    model.editingAPIKeyServiceID = nil
+                    model.apiKeyDraft = ""
                     model.showingSettings = false
                 }
                 Text("Settings")
@@ -32,6 +34,53 @@ struct SettingsView: View {
                 }
                 .padding(.horizontal, 11)
                 .padding(.vertical, 8.5)
+                .background(MeterTheme.cardBackground)
+            }
+
+            // Menu Bar
+            VStack(alignment: .leading, spacing: 5) {
+                MeterTheme.sectionHeaderLabel("Menu Bar")
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("Layout")
+                            .font(.system(size: 11.5, weight: .medium))
+                        Spacer()
+                        Picker("", selection: Binding(
+                            get: { model.menuBarConfig.mode },
+                            set: { model.setMenuBarDisplayMode($0) }
+                        )) {
+                            Text("Single").tag(MenuBarDisplayMode.single)
+                            Text("Dual").tag(MenuBarDisplayMode.dual)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .controlSize(.small)
+                        .frame(width: 120)
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+
+                    MeterTheme.hairlineDivider.padding(.horizontal, 11)
+
+                    menuBarSlotRow(
+                        label: model.menuBarConfig.mode == .dual ? "Primary" : "Display",
+                        selection: Binding(
+                            get: { model.menuBarConfig.primarySlot },
+                            set: { model.setPrimaryMenuBarSlot($0) }
+                        )
+                    )
+
+                    if model.menuBarConfig.mode == .dual {
+                        MeterTheme.hairlineDivider.padding(.horizontal, 11)
+                        menuBarSlotRow(
+                            label: "Slot 2",
+                            selection: Binding(
+                                get: { model.menuBarConfig.secondarySlot },
+                                set: { model.setSecondaryMenuBarSlot($0) }
+                            )
+                        )
+                    }
+                }
                 .background(MeterTheme.cardBackground)
             }
 
@@ -94,5 +143,25 @@ struct SettingsView: View {
             .buttonStyle(.plain)
             .keyboardShortcut("q")
         }
+    }
+
+    private func menuBarSlotRow(label: String, selection: Binding<MenuBarSlotTarget>) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 11.5, weight: .medium))
+            Spacer()
+            Picker("", selection: selection) {
+                Text("Auto (Active)").tag(MenuBarSlotTarget.auto)
+                Divider()
+                ForEach(model.allServices) { service in
+                    Text(service.descriptor.name).tag(MenuBarSlotTarget.service(service.id))
+                }
+            }
+            .labelsHidden()
+            .controlSize(.small)
+            .frame(maxWidth: 160, alignment: .trailing)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 7)
     }
 }
