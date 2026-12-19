@@ -32,7 +32,7 @@ import Combine
         observers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.closeForOutsideClick() }
+            Task { @MainActor in self?.dismissIfAllowed() }
         })
         installEventMonitors()
         update()
@@ -214,7 +214,7 @@ import Combine
     private func installEventMonitors() {
         let mouseMask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         if let global = NSEvent.addGlobalMonitorForEvents(matching: mouseMask, handler: { [weak self] _ in
-            Task { @MainActor in self?.closeForOutsideClick() }
+            MainActor.assumeIsolated { self?.closeForOutsideClick() }
         }) {
             monitors.append(global)
         }
@@ -240,6 +240,16 @@ import Combine
     }
 
     private func closeForOutsideClick() {
+        guard popover.isShown else { return }
+        // The menu bar can report our own button press to the global monitor.
+        if let button = item.button, let window = button.window,
+           window.convertToScreen(button.convert(button.bounds, to: nil)).contains(NSEvent.mouseLocation) {
+            return
+        }
+        dismissIfAllowed()
+    }
+
+    private func dismissIfAllowed() {
         guard PanelDismissalPolicy.outsideClick(
             isShown: popover.isShown,
             isPresentingPanel: model.isPresentingPanel
