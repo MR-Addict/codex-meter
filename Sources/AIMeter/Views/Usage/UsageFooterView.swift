@@ -80,8 +80,12 @@ private struct FooterButtonStyle: ButtonStyle {
 }
 
 private struct FooterButtonLabel: View {
-    let configuration: ButtonStyleConfiguration
+    private let configuration: ButtonStyleConfiguration
     private var hover = State(initialValue: false)
+
+    init(configuration: ButtonStyleConfiguration) {
+        self.configuration = configuration
+    }
 
     var body: some View {
         let hovering = hover.wrappedValue

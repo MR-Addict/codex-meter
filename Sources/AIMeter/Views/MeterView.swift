@@ -22,10 +22,10 @@ struct MeterView: View {
 
     @ViewBuilder
     private func mainUsageView(now: Date) -> some View {
+        UsageHeaderView(model: model)
         if model.enabledServices.count > 1 {
             ServiceSwitcherView(model: model, now: now)
         }
-        UsageHeaderView(model: model)
 
         if let descriptor = model.activeDescriptor, let state = model.activeState {
             if let snapshot = state.snapshot {
