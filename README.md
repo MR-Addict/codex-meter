@@ -1,41 +1,24 @@
 # AI Meter
 
-A lightweight macOS menu bar app for monitoring AI coding tool usage limits and reset times.
+Track Codex, Antigravity, and GitHub Copilot quotas, reset times, and your DeepSeek balance from the macOS menu bar.
 
-## Supported tools
+Show one or two services. Pin a service or choose **Auto** to follow recent usage. Click a reading for details.
 
-- **OpenAI Codex** (`codex` CLI)
-- **Google Antigravity** (`agy` CLI)
-- **GitHub Copilot** (`gh` CLI)
-- **DeepSeek** (API key stored in Settings or provided via `DEEPSEEK_API_KEY`)
+<img src="assets/codex.png" width="336" alt="Codex 5-hour and weekly quotas with reset times"> <img src="assets/antigravity.png" width="336" alt="Antigravity quotas by model group">
 
-Choose **Single** or **Dual** in Settings. Each position can show a fixed service or automatically follow recent consumption. Auto keeps busy services in place and preserves the last display while idle. Click either readout to open its details. Switching tabs (`⌘1`, `⌘2`, …) only changes the popover.
+More screenshots: [Copilot](assets/copilot.png) · [DeepSeek](assets/deepseek.png) · [Settings](assets/settings.png)
 
-Codex and Antigravity show the 5-hour quota whenever available, then Weekly. A warning next to the percentage means the weekly limit is exhausted. Antigravity follows the most recently used model group. The green activity dot expires after five minutes.
+## Install from source
 
-## Screenshots
-
-| Codex | Antigravity | Copilot |
-| --- | --- | --- |
-| ![AI Meter showing Codex quota](assets/codex.png) | ![AI Meter showing Antigravity quota](assets/antigravity.png) | ![AI Meter showing Copilot quota](assets/copilot.png) |
-
-## Requirements
-
-- macOS 13+
-- Swift 6+ (`xcode-select --install`)
-- At least one supported CLI signed in (`codex login`, `agy`, or `gh auth login`)
-
-## Build & install
+Requires macOS 13+ and Swift 6+ (`xcode-select --install`).
 
 ```sh
 ./scripts/build.sh
 mkdir -p ~/Applications
-cp -R "dist/AI Meter.app" ~/Applications/
-open ~/Applications/"AI Meter.app"
+ditto "dist/AI Meter.app" "$HOME/Applications/AI Meter.app"
+open "$HOME/Applications/AI Meter.app"
 ```
 
-## Test
+Sign in with `codex login`, `agy`, or `gh auth login`. For DeepSeek, add an API key in **Settings → Services → DeepSeek** or set `DEEPSEEK_API_KEY`.
 
-```sh
-./scripts/test.sh
-```
+Run tests with `./scripts/test.sh`.
