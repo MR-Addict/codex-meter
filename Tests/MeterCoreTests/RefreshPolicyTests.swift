@@ -6,23 +6,31 @@ struct RefreshPolicyTests {
     let origin = Date(timeIntervalSince1970: 1000)
 
     @Test func cadenceAndClosingUseSnapshotTime() {
-        #expect(RefreshPolicy.delay(open: true, lastSuccess: origin, retryAt: nil, now: origin) == 20)
-        #expect(RefreshPolicy.delay(open: false, lastSuccess: origin, retryAt: nil, now: origin) == 60)
-        #expect(RefreshPolicy.delay(open: false, lastSuccess: origin, retryAt: nil,
+        #expect(RefreshPolicy.delay(interval: RefreshPolicy.openInterval, lastSuccess: origin, retryAt: nil, now: origin) == 30)
+        #expect(RefreshPolicy.delay(interval: RefreshPolicy.idleInterval, lastSuccess: origin, retryAt: nil, now: origin) == 60)
+        #expect(RefreshPolicy.delay(interval: RefreshPolicy.idleInterval, lastSuccess: origin, retryAt: nil,
                                     now: origin.addingTimeInterval(19)) == 41)
     }
 
     @Test func overdueAndMissingSnapshotRefreshImmediately() {
-        #expect(RefreshPolicy.delay(open: false, lastSuccess: origin, retryAt: nil,
+        #expect(RefreshPolicy.delay(interval: 60, lastSuccess: origin, retryAt: nil,
                                     now: origin.addingTimeInterval(70)) == 0)
-        #expect(RefreshPolicy.delay(open: false, lastSuccess: nil, retryAt: nil, now: origin) == 0)
+        #expect(RefreshPolicy.delay(interval: 60, lastSuccess: nil, retryAt: nil, now: origin) == 0)
+    }
+
+    @Test func resetTriggersOneEarlyRefreshAndHonorsBackoff() {
+        let reset = origin.addingTimeInterval(10)
+        #expect(RefreshPolicy.delay(interval: 180, lastSuccess: origin, retryAt: nil, resetAt: reset, now: origin) == 11)
+        #expect(RefreshPolicy.delay(interval: 180, lastSuccess: reset, retryAt: nil, resetAt: reset, now: reset) == 180)
+        #expect(RefreshPolicy.delay(interval: 180, lastSuccess: origin, retryAt: origin.addingTimeInterval(120),
+                                    resetAt: reset, now: origin) == 120)
     }
 
     @Test func visibilityNeverPostponesFailureRetry() {
-        for open in [false, true] {
-            #expect(RefreshPolicy.delay(open: open, lastSuccess: origin,
+        for interval in [30.0, 60, 180] {
+            #expect(RefreshPolicy.delay(interval: interval, lastSuccess: origin,
                 retryAt: origin.addingTimeInterval(5), now: origin.addingTimeInterval(2)) == 3)
-            #expect(RefreshPolicy.delay(open: open, lastSuccess: nil,
+            #expect(RefreshPolicy.delay(interval: interval, lastSuccess: nil,
                 retryAt: origin, now: origin.addingTimeInterval(1)) == 0)
         }
     }

@@ -1,36 +1,33 @@
 import SwiftUI
+import MeterCore
+
+extension ServiceState {
+    func updatedText(at now: Date) -> String? {
+        guard let lastSuccess else { return nil }
+        let seconds = Int(now.timeIntervalSince(lastSuccess))
+        if seconds < 5 { return "Updated just now" }
+        if seconds < 60 { return "Updated \(seconds)s ago" }
+        if seconds < 3600 { return "Updated \(seconds / 60)m ago" }
+        return "Updated " + lastSuccess.formatted(date: .abbreviated, time: .shortened)
+    }
+}
 
 struct UsageFooterView: View {
-    @ObservedObject var model: MeterModel
+    @ObservedObject var state: ServiceState
+    let now: Date
 
     var body: some View {
-        VStack(spacing: 7) {
-            MeterTheme.hairlineDivider
-            HStack(spacing: 6) {
-                if let state = model.activeState {
-                    if let last = state.lastSuccess {
-                        Text("Updated \(last.formatted(date: .omitted, time: .shortened))")
-                    } else {
-                        Text(state.refreshing ? "Connecting…" : "No data yet")
-                    }
-                    if state.refreshing {
-                        ProgressView().controlSize(.mini)
-                    }
-                    Spacer(minLength: 0)
-                    Label("Auto-refresh", systemImage: "arrow.triangle.2.circlepath")
-                        .help("Refreshes the active service every 60 seconds, and every 20 seconds while open.")
-                } else if !model.detectedServices.isEmpty {
-                    Text("All services disabled")
-                    Spacer(minLength: 0)
-                    Text("Enable in Settings")
-                } else {
-                    Text("0 services detected")
-                    Spacer(minLength: 0)
-                    Text("Rescan anytime")
-                }
+        HStack(spacing: 5) {
+            if let error = state.error {
+                Label(state.failure?.category.headerSubtitle ?? "Update failed", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .help(error)
             }
-            .font(.system(size: 10))
-            .foregroundStyle(.tertiary)
+            Spacer(minLength: 0)
+            if let updated = state.updatedText(at: now) {
+                Text(updated).foregroundStyle(.secondary).monospacedDigit()
+            }
         }
+        .font(.system(size: 10))
     }
 }

@@ -6,6 +6,7 @@ import Combine
     public let descriptor: ServiceDescriptor
     @Published public private(set) var snapshot: UsageSnapshot?
     @Published public private(set) var lastSuccess: Date?
+    public private(set) var nextReset: Date?
     @Published public private(set) var error: String?
     @Published public private(set) var failure: ProviderError?
     @Published public private(set) var refreshing = false
@@ -78,6 +79,9 @@ import Combine
         }
 
         snapshot = value
+        nextReset = value.sections.flatMap(\.items).compactMap { item in
+            item.isDisabled ? nil : item.resetPolicy.date
+        }.filter { $0 > now }.min()
         lastSuccess = now
         error = nil
         failure = nil

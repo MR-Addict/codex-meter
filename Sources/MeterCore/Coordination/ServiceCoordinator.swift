@@ -22,7 +22,6 @@ import Combine
     private var consecutiveFailures: [ServiceID: Int] = [:]
     private var lastAttempts: [ServiceID: TimeInterval] = [:]
     private var refreshGenerations: [ServiceID: UUID] = [:]
-    private var scheduledServiceIDs = Set<ServiceID>()
     private var monitoredIDs = Set<ServiceID>()
     private var lastResume = -Double.infinity
     private var stopping = false
@@ -64,7 +63,7 @@ import Combine
         monitoredIDs = monitoredServiceIDs
 
         if startAutomatically {
-            reconcileMonitoring(forceRefreshNew: false)
+            reconcileMonitoring()
         }
     }
 
@@ -126,15 +125,19 @@ import Combine
     }
 
     public var monitoredServiceIDs: Set<ServiceID> {
-        let enabledSet = Set(enabledServices.map(\.id))
-        if menuBarConfig.usesAutoSlot {
-            return enabledSet
-        }
-        var ids = Set(menuBarConfig.fixedServiceIDs)
-        if let activeServiceID {
-            ids.insert(activeServiceID)
-        }
-        return ids.intersection(enabledSet)
+        Set(enabledServices.map(\.id))
+    }
+
+    private func refreshInterval(for id: ServiceID) -> TimeInterval {
+        if popoverIsOpen && id == activeServiceID { return RefreshPolicy.openInterval }
+        if menuBarConfig.usesAutoSlot || resolvedMenuBarServiceIDs.contains(id) { return RefreshPolicy.idleInterval }
+        return RefreshPolicy.backgroundInterval
+    }
+
+    public func isOverdue(_ id: ServiceID, at date: Date) -> Bool {
+        guard let state = states[id], state.lastSuccess != nil else { return false }
+        return RefreshPolicy.delay(interval: refreshInterval(for: id), lastSuccess: state.lastSuccess,
+                                   retryAt: nil, resetAt: state.nextReset, now: date) == 0
     }
 
     public func isRecentlyActive(_ id: ServiceID) -> Bool {
@@ -172,10 +175,7 @@ import Combine
         if nextActive != previousActive {
             setActiveService(nextActive)
         } else {
-            reconcileMonitoring(forceRefreshNew: false)
-            if nextActive != nil {
-                refresh(force: true)
-            }
+            reconcileMonitoring()
         }
     }
 
@@ -204,7 +204,7 @@ import Combine
                   enabledServices.contains(where: { $0.id == serviceID }) {
             setActiveService(serviceID)
         } else {
-            reconcileMonitoring(forceRefreshNew: false)
+            reconcileMonitoring()
         }
     }
 
@@ -216,32 +216,8 @@ import Combine
     }
 
     private func setActiveService(_ newID: ServiceID?) {
-        let oldID = activeServiceID
         activeServiceID = newID
-
-        reconcileMonitoring(forceRefreshNew: false)
-
-        if let oldID, oldID != newID, monitoredServiceIDs.contains(oldID) {
-            reschedule(serviceID: oldID, force: true)
-        }
-
-        if let newID {
-            ensureActiveService(newID)
-        }
-    }
-
-    private func ensureActiveService(_ serviceID: ServiceID) {
-        consecutiveFailures[serviceID] = 0
-        guard let state = states[serviceID], !state.refreshing else { return }
-
-        if state.snapshot != nil,
-           state.error == nil,
-           let lastSuccess = state.lastSuccess,
-           now().timeIntervalSince(lastSuccess) < 2 {
-            reschedule(serviceID: serviceID, force: true)
-        } else {
-            refresh(serviceID: serviceID, force: true)
-        }
+        reconcileMonitoring()
     }
 
     // MARK: - Menu Bar Configuration
@@ -249,18 +225,17 @@ import Combine
     public func setMenuBarConfig(_ config: MenuBarDisplayConfig) {
         menuBarConfig = config
         config.save(to: configStore)
-        reconcileMonitoring(forceRefreshNew: true)
+        reconcileMonitoring()
     }
 
     // MARK: - Monitoring Reconciliation
 
-    public func reconcileMonitoring(forceRefreshNew: Bool = false) {
+    private func reconcileMonitoring() {
         guard !stopping else { return }
         updateMenuBar()
         let target = monitoredServiceIDs
         let previous = monitoredIDs
         let removed = previous.subtracting(target)
-        let added = target.subtracting(previous)
         monitoredIDs = target
 
         for serviceID in removed {
@@ -268,19 +243,7 @@ import Combine
         }
 
         for serviceID in orderedServiceIDs(in: target) {
-            guard let state = states[serviceID] else { continue }
-            if forceRefreshNew && added.contains(serviceID) {
-                if state.refreshing {
-                    resetServiceForRefresh(serviceID)
-                }
-                refresh(serviceID: serviceID, force: true)
-            } else if state.snapshot == nil {
-                if !state.refreshing {
-                    refresh(serviceID: serviceID, force: true)
-                }
-            } else if !state.refreshing && !scheduledServiceIDs.contains(serviceID) {
-                reschedule(serviceID: serviceID, force: false)
-            }
+            reschedule(serviceID: serviceID)
         }
     }
 
@@ -288,7 +251,6 @@ import Combine
         refreshGenerations[serviceID] = UUID()
         schedulers[serviceID]?.cancel()
         schedulers[serviceID] = nil
-        scheduledServiceIDs.remove(serviceID)
         refreshTasks[serviceID]?.cancel()
         refreshTasks[serviceID] = nil
         states[serviceID]?.cancelRefresh()
@@ -319,7 +281,6 @@ import Combine
 
         lastAttempts[serviceID] = ProcessInfo.processInfo.systemUptime
         schedulers[serviceID]?.cancel()
-        scheduledServiceIDs.remove(serviceID)
 
         let generation = UUID()
         refreshGenerations[serviceID] = generation
@@ -331,12 +292,10 @@ import Combine
                       self.refreshGenerations[serviceID] == generation,
                       self.monitoredServiceIDs.contains(serviceID) else { return }
                 self.consecutiveFailures[serviceID] = 0
-                state.succeed(snapshot, now: self.now())
+                let completed = self.now()
+                state.succeed(snapshot, now: completed)
                 self.updateMenuBar()
-                let delay = self.isOpenInterval(for: serviceID)
-                    ? RefreshPolicy.openInterval
-                    : RefreshPolicy.idleInterval
-                self.scheduleNext(for: serviceID, after: delay)
+                self.reschedule(serviceID: serviceID, at: completed)
                 if self.refreshGenerations[serviceID] == generation {
                     self.refreshTasks[serviceID] = nil
                 }
@@ -381,19 +340,11 @@ import Combine
             nextActive = available.first?.id
         }
         activeServiceID = nextActive
-        updateMenuBar()
-
-        let target = monitoredServiceIDs
-        let removed = monitoredIDs.subtracting(target)
-        monitoredIDs = target
-        for serviceID in removed {
-            removeMonitoring(for: serviceID)
-        }
-
-        for serviceID in orderedServiceIDs(in: target) {
+        for serviceID in monitoredServiceIDs where states[serviceID]?.refreshing == true {
             resetServiceForRefresh(serviceID)
             refresh(serviceID: serviceID, force: true)
         }
+        reconcileMonitoring()
     }
 
     public func popoverDidShow(slot: Int = 0) {
@@ -406,13 +357,7 @@ import Combine
             rescanServices()
             return
         }
-        guard !stopping else { return }
-        refresh()
-        if let serviceID = activeServiceID,
-           let state = states[serviceID],
-           !state.refreshing {
-            reschedule(serviceID: serviceID, force: true)
-        }
+        if let activeServiceID { reschedule(serviceID: activeServiceID) }
     }
 
     public func popoverDidClose() {
@@ -421,10 +366,8 @@ import Combine
         if !menuBarConfig.usesAutoSlot, !resolvedMenuBarServiceIDs.contains(serviceID),
            let pinned = resolvedMenuBarServiceIDs.first {
             activeServiceID = pinned
-            reconcileMonitoring()
-            return
         }
-        reschedule(serviceID: serviceID, force: true)
+        reschedule(serviceID: serviceID)
     }
 
     // MARK: - Provider Configuration Mutations
@@ -468,7 +411,6 @@ import Combine
             scheduler.cancel()
         }
         schedulers.removeAll()
-        scheduledServiceIDs.removeAll()
         refreshGenerations.removeAll()
         for task in refreshTasks.values {
             task.cancel()
@@ -483,16 +425,9 @@ import Combine
 
     // MARK: - Internal Helpers
 
-    private func replaceActiveProvider() {
-        guard let serviceID = activeServiceID else { return }
-        resetServiceForRefresh(serviceID)
-        refresh(serviceID: serviceID, force: true)
-    }
-
     private func resetServiceForRefresh(_ serviceID: ServiceID) {
         refreshGenerations[serviceID] = UUID()
         schedulers[serviceID]?.cancel()
-        scheduledServiceIDs.remove(serviceID)
         refreshTasks[serviceID]?.cancel()
         refreshTasks[serviceID] = nil
         registry.provider(for: serviceID)?.resetClient()
@@ -511,33 +446,32 @@ import Combine
                     forKey: Self.disabledServicesDefaultsKey
                 )
             }
-            if activeServiceID == serviceID {
-                replaceActiveProvider()
-                reconcileMonitoring(forceRefreshNew: false)
-            } else {
-                setActiveService(serviceID)
-            }
+            activeServiceID = serviceID
+            resetServiceForRefresh(serviceID)
+            refresh(serviceID: serviceID, force: true)
         } else if activeServiceID == serviceID {
-            let next = enabledServices.first?.id
-            setActiveService(next)
-        } else {
-            reconcileMonitoring(forceRefreshNew: false)
+            activeServiceID = enabledServices.first?.id
         }
+        reconcileMonitoring()
     }
 
-    private func reschedule(serviceID: ServiceID, force: Bool) {
+    private func reschedule(serviceID: ServiceID, at date: Date? = nil) {
         guard !stopping,
               monitoredServiceIDs.contains(serviceID),
               let state = states[serviceID],
               !state.refreshing else { return }
-        if !force && scheduledServiceIDs.contains(serviceID) { return }
         let delay = RefreshPolicy.delay(
-            open: isOpenInterval(for: serviceID),
+            interval: refreshInterval(for: serviceID),
             lastSuccess: state.lastSuccess,
             retryAt: state.retryAt,
-            now: now()
+            resetAt: state.nextReset,
+            now: date ?? now()
         )
-        scheduleNext(for: serviceID, after: delay)
+        if delay == 0 {
+            refresh(serviceID: serviceID, force: true)
+        } else {
+            scheduleNext(for: serviceID, after: delay)
+        }
     }
 
     private func scheduleNext(for serviceID: ServiceID, after delay: TimeInterval) {
@@ -545,10 +479,8 @@ import Combine
               monitoredServiceIDs.contains(serviceID),
               let state = states[serviceID],
               !state.refreshing else { return }
-        scheduledServiceIDs.insert(serviceID)
         scheduler(for: serviceID).schedule(after: delay) { [weak self] in
             guard let self, !self.stopping else { return }
-            self.scheduledServiceIDs.remove(serviceID)
             self.refresh(serviceID: serviceID, force: true)
         }
     }
@@ -560,10 +492,6 @@ import Combine
         let scheduler = RefreshScheduler(testHandler: schedulerTestHandler)
         schedulers[serviceID] = scheduler
         return scheduler
-    }
-
-    private func isOpenInterval(for serviceID: ServiceID) -> Bool {
-        popoverIsOpen && serviceID == activeServiceID
     }
 
     private func orderedServiceIDs(in set: Set<ServiceID>) -> [ServiceID] {

@@ -8,8 +8,6 @@ struct SettingsView: View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
                 HeaderIconButton(symbol: "chevron.left", help: "Back to usage") {
-                    model.editingAPIKeyServiceID = nil
-                    model.apiKeyDraft = ""
                     model.showingSettings = false
                 }
                 Text("Settings")
@@ -18,23 +16,6 @@ struct SettingsView: View {
                 Text("v\(AppMetadata.version)")
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
-            }
-
-            // General
-            VStack(alignment: .leading, spacing: 5) {
-                MeterTheme.sectionHeaderLabel("General")
-                HStack {
-                    Text("Launch at Login")
-                        .font(.system(size: 11.5, weight: .medium))
-                    Spacer()
-                    Toggle("", isOn: Binding(get: { model.loginEnabled }, set: model.setLogin))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
-                }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 8.5)
-                .background(MeterTheme.cardBackground)
             }
 
             // Menu Bar
@@ -51,6 +32,7 @@ struct SettingsView: View {
                         )) {
                             Text("Single").tag(MenuBarDisplayMode.single)
                             Text("Dual").tag(MenuBarDisplayMode.dual)
+                                .disabled(model.enabledServices.count < 2)
                         }
                         .labelsHidden()
                         .pickerStyle(.segmented)
@@ -82,6 +64,11 @@ struct SettingsView: View {
                     }
                 }
                 .background(MeterTheme.cardBackground)
+                if model.menuBarConfig.usesAutoSlot {
+                    Text("Auto follows recent usage.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
             }
 
             // Services
@@ -114,6 +101,18 @@ struct SettingsView: View {
                 }
                 .background(MeterTheme.cardBackground)
             }
+
+            HStack {
+                Text("Launch at Login").font(.system(size: 11.5, weight: .medium))
+                Spacer()
+                Toggle("Launch at Login", isOn: Binding(get: { model.loginEnabled }, set: model.setLogin))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+            }
+            .padding(.leading, 11).padding(.trailing, 34)
+            .padding(.vertical, 8.5)
+            .background(MeterTheme.cardBackground)
 
             if let error = model.preferenceError {
                 Text(error)
@@ -151,12 +150,15 @@ struct SettingsView: View {
                 .font(.system(size: 11.5, weight: .medium))
             Spacer()
             Picker("", selection: selection) {
-                Text("Auto (Active)").tag(MenuBarSlotTarget.auto)
+                Text("Auto").tag(MenuBarSlotTarget.auto)
                 Divider()
-                ForEach(model.allServices) { service in
-                    Text(service.descriptor.name)
-                        .tag(MenuBarSlotTarget.service(service.id))
-                        .disabled(!service.isDetected || !model.isServiceEnabled(service.id))
+                ForEach(model.enabledServices) { service in
+                    Text(service.descriptor.name).tag(MenuBarSlotTarget.service(service.id))
+                }
+                if case .service(let id) = selection.wrappedValue,
+                   !model.enabledServices.contains(where: { $0.id == id }) {
+                    Text("\(model.state(for: id)?.descriptor.name ?? id.rawValue) (unavailable)")
+                        .tag(selection.wrappedValue).disabled(true)
                 }
             }
             .labelsHidden()

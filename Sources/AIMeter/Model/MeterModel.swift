@@ -5,10 +5,20 @@ import Combine
 /// Thin macOS presentation ViewModel composing `ServiceCoordinator` (domain orchestration)
 /// with `PlatformActions` (AppKit / ServiceManagement side effects) and ephemeral UI state.
 @MainActor final class MeterModel: ObservableObject {
-    @Published var showingSettings = false
+    @Published var showingSettings = false {
+        didSet {
+            expandedServiceID = showingSettings ? editingAPIKeyServiceID : nil
+            if !showingSettings {
+                editingAPIKeyServiceID = nil
+                apiKeyDraft = ""
+            }
+        }
+    }
+    @Published private(set) var expandedServiceID: ServiceID?
     @Published var editingAPIKeyServiceID: ServiceID?
     @Published var apiKeyDraft = ""
     @Published var toggledSectionIDs: Set<String> = []
+    private var pinnedGroupID: String?
     @Published var loginEnabled: Bool
     @Published var preferenceError: String?
     @Published private(set) var copiedLoginCommand: String?
@@ -79,6 +89,7 @@ import Combine
     }
 
     func setMenuBarDisplayMode(_ mode: MenuBarDisplayMode) {
+        guard mode != .dual || enabledServices.count >= 2 else { return }
         var config = coordinator.menuBarConfig
         config.mode = mode
         if mode == .dual,
@@ -173,18 +184,34 @@ import Combine
     func popoverDidShow(slot: Int = 0) { coordinator.popoverDidShow(slot: slot) }
     func popoverDidClose() {
         showingSettings = false
-        editingAPIKeyServiceID = nil
-        apiKeyDraft = ""
+        pinnedGroupID = nil
+        toggledSectionIDs.removeAll()
         coordinator.popoverDidClose()
+    }
+
+    func toggleServiceSettings(_ id: ServiceID) {
+        apiKeyDraft = ""
+        editingAPIKeyServiceID = nil
+        expandedServiceID = expandedServiceID == id ? nil : id
     }
 
     // MARK: - Collapsible Section UI State
 
+    func primaryGroupID(for snapshot: UsageSnapshot, headline: HeadlineMetric?) -> String? {
+        guard snapshot.serviceID == .antigravity else { return nil }
+        if let pinnedGroupID, snapshot.sections.contains(where: { $0.id == pinnedGroupID }) { return pinnedGroupID }
+        return headline?.sectionID
+    }
+
     func isSectionExpanded(_ section: QuotaSection) -> Bool {
-        section.isExpandedByDefault != toggledSectionIDs.contains(section.id)
+        if activeServiceID == .antigravity { return toggledSectionIDs.contains(section.id) }
+        return section.isExpandedByDefault != toggledSectionIDs.contains(section.id)
     }
 
     func toggleSection(_ id: String) {
+        if activeServiceID == .antigravity, let snapshot = activeState?.snapshot {
+            pinnedGroupID = primaryGroupID(for: snapshot, headline: activeState?.effectiveHeadline)
+        }
         if toggledSectionIDs.contains(id) {
             toggledSectionIDs.remove(id)
         } else {

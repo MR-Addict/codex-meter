@@ -157,6 +157,30 @@ import MeterCore
 }
 
 struct MeterModelTests {
+    @Test @MainActor func manualGroupExpansionKeepsLayoutUntilPopoverCloses() throws {
+        let model = MeterModel(registry: ServiceRegistry(providers: [ControlledProvider(descriptor: .antigravity)]),
+                               configStore: InMemoryConfigStore(), platform: MockPlatformActions(), startAutomatically: false)
+        defer { model.stop() }
+        let state = try #require(model.activeState)
+        func group(_ id: String, remaining: Int) -> QuotaSection {
+            QuotaSection(id: id, items: [QuotaItem(id: id, title: "5-hour", remainingPercent: remaining)],
+                         isCollapsible: id != "gemini", isExpandedByDefault: id == "gemini")
+        }
+        let base = HeadlineMetric(title: "Gemini", remainingPercent: 90, sectionID: "gemini", itemID: "gemini")
+        let gemini = group("gemini", remaining: 90)
+        let other = group("other", remaining: 70)
+        state.succeed(UsageSnapshot(serviceID: .antigravity, headline: base, sections: [gemini, other]))
+        model.toggleSection(other.id)
+        let updated = UsageSnapshot(serviceID: .antigravity, headline: base, sections: [gemini, group("other", remaining: 60)])
+        state.succeed(updated)
+        #expect(state.effectiveHeadline?.sectionID == "other")
+        #expect(model.primaryGroupID(for: updated, headline: state.effectiveHeadline) == "gemini")
+        #expect(model.isSectionExpanded(other))
+        model.popoverDidClose()
+        #expect(model.primaryGroupID(for: updated, headline: state.effectiveHeadline) == "other")
+        #expect(!model.isSectionExpanded(gemini))
+    }
+
     @Test @MainActor func overlapCloseAndObsoleteTimer() async throws {
         let pipe = ControlledTransport()
         var scheduled: [(TimeInterval, @MainActor () -> Void)] = []
@@ -184,8 +208,8 @@ struct MeterModelTests {
         #expect(scheduled.last?.0 == 60)
         let oldFire = try #require(scheduled.last?.1)
 
-        model.popoverDidShow() // rapid reopen coalesces, switches to 20s cadence
-        #expect((scheduled.last?.0 ?? 100) <= 20)
+        model.popoverDidShow() // reuse the recent snapshot and switch to the visible cadence
+        #expect((scheduled.last?.0 ?? 100) <= 30)
         let count = pipe.methods.count
         oldFire()
         await Task.yield()
@@ -255,6 +279,7 @@ struct MeterModelTests {
         let retryAt = model.activeState?.retryAt
         #expect(retryAt != nil)
         model.popoverDidClose()
+        model.popoverDidShow()
         #expect(model.activeState?.retryAt == retryAt)
         #expect((scheduled.last?.0 ?? 0) > 119)
 
@@ -339,6 +364,29 @@ struct MeterModelTests {
         #expect(model.loginEnabled)
         model.quit()
         #expect(platform.terminated)
+    }
+
+    @Test @MainActor func settingsExpandOneServiceAndDiscardUnsavedKeyOnExit() {
+        let model = MeterModel(
+            registry: ServiceRegistry(providers: [ControlledProvider(descriptor: .codex)]),
+            configStore: InMemoryConfigStore(), platform: MockPlatformActions(), startAutomatically: false
+        )
+        defer { model.stop() }
+        model.setMenuBarDisplayMode(.dual)
+        #expect(model.menuBarConfig.mode == .single)
+        model.editingAPIKeyServiceID = .deepseek
+        model.showingSettings = true
+        #expect(model.expandedServiceID == .deepseek)
+        model.apiKeyDraft = "unsaved"
+        model.toggleServiceSettings(.codex)
+        #expect(model.expandedServiceID == .codex)
+        #expect(model.apiKeyDraft.isEmpty)
+        #expect(model.editingAPIKeyServiceID == nil)
+        model.toggleServiceSettings(.codex)
+        #expect(model.expandedServiceID == nil)
+        model.apiKeyDraft = "unsaved"
+        model.showingSettings = false
+        #expect(model.apiKeyDraft.isEmpty)
     }
 
     @Test @MainActor func menuBarConfigurationModesAndSlotSwapping() {

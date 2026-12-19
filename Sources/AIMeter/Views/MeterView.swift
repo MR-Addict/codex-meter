@@ -5,7 +5,7 @@ struct MeterView: View {
     @ObservedObject var model: MeterModel
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 15)) { context in
+        TimelineView(.periodic(from: .now, by: 5)) { context in
             VStack(spacing: 10) {
                 if model.showingSettings {
                     SettingsView(model: model)
@@ -22,11 +22,10 @@ struct MeterView: View {
 
     @ViewBuilder
     private func mainUsageView(now: Date) -> some View {
-        UsageHeaderView(model: model)
-
         if model.enabledServices.count > 1 {
-            ServiceSwitcherView(model: model)
+            ServiceSwitcherView(model: model, now: now)
         }
+        UsageHeaderView(model: model)
 
         if let descriptor = model.activeDescriptor, let state = model.activeState {
             if let snapshot = state.snapshot {
@@ -38,11 +37,6 @@ struct MeterView: View {
                 )
             } else {
                 ServicePlaceholderView(model: model, descriptor: descriptor, state: state)
-            }
-            if let error = state.error, state.snapshot != nil {
-                StaleUsageBannerView(error: error) {
-                    model.refresh(force: true)
-                }
             }
         } else if !model.detectedServices.isEmpty {
             AllServicesDisabledView(model: model)
@@ -58,6 +52,8 @@ struct MeterView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
 
-        UsageFooterView(model: model)
+        if let state = model.activeState, state.snapshot != nil {
+            UsageFooterView(state: state, now: now)
+        }
     }
 }

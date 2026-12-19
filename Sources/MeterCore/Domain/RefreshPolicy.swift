@@ -3,12 +3,16 @@ import Foundation
 /// Completion-based cadence; retries always take precedence over visibility.
 public enum RefreshPolicy {
     public static let idleInterval: TimeInterval = 60
-    public static let openInterval: TimeInterval = 20
+    public static let openInterval: TimeInterval = 30
+    public static let backgroundInterval: TimeInterval = 180
 
-    public static func delay(open: Bool, lastSuccess: Date?, retryAt: Date?, now: Date) -> TimeInterval {
+    public static func delay(interval: TimeInterval, lastSuccess: Date?, retryAt: Date?,
+                             resetAt: Date? = nil, now: Date) -> TimeInterval {
         if let retryAt { return max(0, retryAt.timeIntervalSince(now)) }
         guard let lastSuccess else { return 0 }
-        return max(0, lastSuccess.addingTimeInterval(open ? openInterval : idleInterval).timeIntervalSince(now))
+        var next = lastSuccess.addingTimeInterval(interval)
+        if let resetAt, resetAt > lastSuccess { next = min(next, resetAt.addingTimeInterval(1)) }
+        return max(0, next.timeIntervalSince(now))
     }
 
     public static func retryDelay(error: Error, failures: Int) -> TimeInterval {

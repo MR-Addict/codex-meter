@@ -96,6 +96,49 @@ struct ServiceCoordinatorTests {
         #expect(scheduled.last?.0 == 60)
     }
 
+    @Test @MainActor func cachedTabsUseVisiblePinnedAndBackgroundCadences() async throws {
+        let codex = ControlledTestProvider(descriptor: .codex)
+        let agy = ControlledTestProvider(descriptor: .antigravity)
+        var date = origin
+        var delays: [TimeInterval] = []
+        let store = InMemoryConfigStore()
+        MenuBarDisplayConfig(primarySlot: .service(.codex)).save(to: store)
+        let coordinator = ServiceCoordinator(
+            registry: ServiceRegistry(providers: [codex, agy]), configStore: store,
+            now: { date }, scheduler: { delay, _ in delays.append(delay) }
+        )
+        defer { coordinator.stop() }
+        try await waitUntil { codex.fetchCount == 1 && agy.fetchCount == 1 }
+        codex.resolveNext(remaining: 80)
+        agy.resolveNext(remaining: 70)
+        try await waitUntil { delays.count == 2 }
+        #expect(delays.sorted() == [60, 180])
+
+        date = origin.addingTimeInterval(15)
+        coordinator.resumeEnvironment()
+        coordinator.popoverDidShow()
+        coordinator.selectService(.antigravity)
+        #expect(delays.last == 15)
+        #expect(coordinator.activeState?.refreshing == false)
+        #expect(coordinator.activeState?.menuBarValue == "70%")
+        coordinator.popoverDidClose()
+        #expect(delays.last == 165)
+        date = origin.addingTimeInterval(31)
+        coordinator.popoverDidShow()
+        coordinator.selectService(.antigravity)
+        coordinator.refresh(force: true)
+        try await waitUntil { codex.fetchCount == 2 && agy.fetchCount == 2 }
+        #expect(coordinator.activeState?.menuBarValue == "70%")
+        #expect(coordinator.isOverdue(.antigravity, at: date))
+        codex.resolveNext(remaining: 79)
+        agy.resolveNext(remaining: 69)
+        try await waitUntil { coordinator.activeState?.refreshing == false }
+        #expect(!coordinator.isOverdue(.antigravity, at: date))
+        coordinator.refresh(force: true)
+        try await waitUntil { agy.fetchCount == 3 }
+        #expect(codex.fetchCount == 2)
+    }
+
     @Test @MainActor func fixedSingleConfigOpensPinnedServiceAndKeepsItDuringBrowsing() {
         let codex = ControlledTestProvider(descriptor: .codex, detected: true)
         let agy = ControlledTestProvider(descriptor: .antigravity, detected: true)
@@ -114,17 +157,17 @@ struct ServiceCoordinatorTests {
         defer { coordinator.stop() }
 
         #expect(coordinator.activeServiceID == .copilot)
-        #expect(coordinator.monitoredServiceIDs == Set([.copilot]))
+        #expect(coordinator.monitoredServiceIDs == Set([.codex, .antigravity, .copilot]))
 
         coordinator.selectService(.antigravity)
         #expect(coordinator.activeServiceID == .antigravity)
-        #expect(coordinator.monitoredServiceIDs == Set([.antigravity, .copilot]))
+        #expect(coordinator.monitoredServiceIDs == Set([.codex, .antigravity, .copilot]))
         #expect(coordinator.resolvedMenuBarServiceIDs == [.copilot])
         coordinator.popoverDidClose()
         #expect(coordinator.activeServiceID == .copilot)
-        #expect(agy.shutdownCount == 1)
+        #expect(agy.shutdownCount == 0)
         #expect(copilot.shutdownCount == 0)
-        #expect(coordinator.monitoredServiceIDs == Set([.copilot]))
+        #expect(coordinator.monitoredServiceIDs == Set([.codex, .antigravity, .copilot]))
         copilot.detected = false
         coordinator.rescanServices()
         #expect(coordinator.menuBarConfig.primarySlot == .service(.copilot))
@@ -356,7 +399,7 @@ struct ServiceCoordinatorTests {
         #expect(store.string(forKey: MenuBarDisplayConfig.modeKey) == "dual")
         #expect(store.string(forKey: MenuBarDisplayConfig.primarySlotKey) == "service:codex")
         #expect(store.string(forKey: MenuBarDisplayConfig.secondarySlotKey) == "service:antigravity")
-        #expect(coordinator.monitoredServiceIDs == Set([.codex, .antigravity]))
+        #expect(coordinator.monitoredServiceIDs == Set([.codex, .antigravity, .copilot]))
 
         let reloaded = ServiceCoordinator(
             registry: ServiceRegistry(providers: [
@@ -371,7 +414,7 @@ struct ServiceCoordinatorTests {
         defer { reloaded.stop() }
 
         #expect(reloaded.menuBarConfig == config)
-        #expect(reloaded.monitoredServiceIDs == Set([.codex, .antigravity]))
+        #expect(reloaded.monitoredServiceIDs == Set([.codex, .antigravity, .copilot]))
         #expect(reloaded.resolvedMenuBarServiceIDs == [.codex, .antigravity])
     }
 

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Shared visual design tokens used across the popover UI.
 enum MeterTheme {
-    static let popoverWidth: CGFloat = 312
+    static let popoverWidth: CGFloat = 336
     static let healthyGreen = Color(red: 0.13, green: 0.68, blue: 0.43)
 
     static func quotaColor(for remaining: Int) -> Color {

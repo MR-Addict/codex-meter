@@ -4,162 +4,143 @@ import MeterCore
 struct SettingsServiceRow: View {
     @ObservedObject var model: MeterModel
     let service: DetectedService
+    private var expanded: Bool { model.expandedServiceID == service.id }
+    private func toggle() { model.toggleServiceSettings(service.id) }
 
-    private var isAPIKeyEditorVisible: Bool {
-        model.editingAPIKeyServiceID == service.id
-    }
+    private var enabled: Bool { model.isServiceEnabled(service.id) }
+    private var state: ServiceState? { model.state(for: service.id) }
+    private var editingKey: Bool { model.editingAPIKeyServiceID == service.id }
 
     var body: some View {
-        let isDetected = service.isDetected
-        let isEnabled = model.isServiceEnabled(service.id)
-        let statusColor: Color = !isEnabled
-            ? Color.secondary.opacity(0.35)
-            : (isDetected ? MeterTheme.healthyGreen : Color.secondary.opacity(0.45))
-        let planSuffix = model.state(for: service.id)?.snapshot?.planName.map { " · \($0)" } ?? ""
-        let statusLabel: String = !isEnabled
-            ? "Disabled"
-            : (isDetected ? "Ready\(planSuffix)" : "Not found")
-        let sourceText: String = !isEnabled
-            ? (model.displaySource(for: service.id) ?? "Disabled in Settings")
-            : (model.displaySource(for: service.id) ?? "Not found · \(service.descriptor.requirementLabel)")
-        let configSpec = model.configSpec(for: service.id)
-        let supplementalFile = configSpec?.supplementalFile
-        let apiKeyConfig = configSpec?.apiKeyConfig
-        let hasAPIKey = model.hasAPIKey(for: service.id)
-
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                ServiceBadgeView(serviceID: service.id, size: 22)
-                    .opacity(isEnabled ? 1 : 0.45)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 5) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 9) {
+                Button(action: toggle) {
+                    HStack(spacing: 8) {
+                        ServiceBadgeView(serviceID: service.id, size: 21)
                         Text(service.descriptor.name)
                             .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(isEnabled ? .primary : .secondary)
-                        HStack(spacing: 3.5) {
-                            Circle()
-                                .fill(statusColor)
-                                .frame(width: 5, height: 5)
-                            Text(statusLabel)
-                                .font(.system(size: 9.5, weight: .medium))
-                                .foregroundStyle(isEnabled && isDetected ? .secondary : .tertiary)
-                        }
+                        Spacer(minLength: 4)
+                        status
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
-                    Text(sourceText)
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    .opacity(enabled || !service.isDetected ? 1 : 0.48)
+                    .contentShape(Rectangle())
                 }
-
-                Spacer(minLength: 4)
-
-                Toggle("", isOn: Binding(
-                    get: { model.isServiceEnabled(service.id) },
-                    set: { model.setServiceEnabled(service.id, enabled: $0) }
-                ))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .help(isEnabled ? "Disable \(service.descriptor.name)" : "Enable \(service.descriptor.name)")
-                .accessibilityLabel("Enable \(service.descriptor.name)")
+                .buttonStyle(.plain)
+                if service.isDetected {
+                    Toggle("Enable \(service.descriptor.name)", isOn: Binding(
+                        get: { enabled },
+                        set: { model.setServiceEnabled(service.id, enabled: $0) }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                }
+                Button(action: toggle) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .frame(width: 14, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(expanded ? "Collapse" : "Expand") \(service.descriptor.name) settings")
             }
-
-            HStack(spacing: 6) {
-                if configSpec?.executablePathKey != nil {
-                    InlineActionButton(title: "Locate…") {
-                        model.chooseExecutable(for: service.id)
-                    }
-
-                    if model.hasCustomExecutable(for: service.id) {
-                        InlineActionButton(title: "Auto") {
-                            model.useAutomaticExecutable(for: service.id)
-                        }
-                    }
-                }
-
-                if let supplementalFile {
-                    if model.hasCustomSupplementalFile(for: service.id) {
-                        InlineActionButton(title: supplementalFile.clearButtonTitle) {
-                            model.clearSupplementalFile(for: service.id)
-                        }
-                    } else {
-                        InlineActionButton(title: supplementalFile.buttonTitle) {
-                            model.chooseSupplementalFile(for: service.id)
-                        }
-                    }
-                }
-
-                if apiKeyConfig != nil {
-                    InlineActionButton(title: hasAPIKey ? "Update Key" : "Set API Key") {
-                        model.apiKeyDraft = ""
-                        model.editingAPIKeyServiceID = service.id
-                    }
-
-                    if hasAPIKey {
-                        InlineActionButton(title: "Clear Key") {
-                            model.saveAPIKey(nil, for: service.id)
-                            model.apiKeyDraft = ""
-                            if model.editingAPIKeyServiceID == service.id {
-                                model.editingAPIKeyServiceID = nil
-                            }
-                        }
-                    }
-                }
-
-                Spacer(minLength: 0)
-
-                Link(destination: service.descriptor.docsURL) {
-                    HStack(spacing: 2.5) {
-                        Text("Guide")
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 8.5, weight: .semibold))
-                    }
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
-                }
-                .help("Open \(service.descriptor.name) installation guide")
-            }
-            .padding(.leading, 30)
-
-            if let apiKeyConfig, isAPIKeyEditorVisible {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        SecureField(apiKeyConfig.placeholder, text: $model.apiKeyDraft)
-                            .textFieldStyle(.roundedBorder)
-                            .controlSize(.small)
-                            .font(.system(size: 10.5))
-                            .onSubmit { saveAPIKey() }
-
-                        InlineActionButton(title: "Save") {
-                            saveAPIKey()
-                        }
-
-                        InlineActionButton(title: "Cancel") {
-                            model.apiKeyDraft = ""
-                            if model.editingAPIKeyServiceID == service.id {
-                                model.editingAPIKeyServiceID = nil
-                            }
-                        }
-                    }
-
-                    Text(apiKeyConfig.helpText)
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(.tertiary)
-                }
-                .padding(.leading, 30)
+            if expanded {
+                details.padding(.leading, 29)
             }
         }
         .padding(.horizontal, 11)
-        .padding(.vertical, 8.5)
+        .padding(.vertical, 8)
     }
 
-    private func saveAPIKey() {
-        model.saveAPIKey(model.apiKeyDraft, for: service.id)
-        model.apiKeyDraft = ""
-        if model.editingAPIKeyServiceID == service.id {
-            model.editingAPIKeyServiceID = nil
+    @ViewBuilder private var status: some View {
+        if !service.isDetected {
+            Text("Set up").foregroundStyle(Color.accentColor)
+        } else if enabled {
+            if state?.failure?.category == .auth {
+                Text(state?.failure?.recovery == .configureAPIKey ? "Update key" : "Sign in")
+                    .foregroundStyle(.orange)
+            } else if let error = state?.error {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).help(error)
+            } else if let plan = state?.snapshot?.planName {
+                Text(plan)
+            }
         }
+    }
+
+    private var details: some View {
+        let id = service.id
+        let spec = model.configSpec(for: id)
+        let source = model.displaySource(for: id) ?? service.descriptor.requirementLabel
+        let hasKey = model.hasAPIKey(for: id)
+        return VStack(alignment: .leading, spacing: 7) {
+            Text(source)
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.middle).help(source)
+            if enabled, service.isDetected, let error = state?.error {
+                Text(error).font(.system(size: 10)).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                if case .copyLoginCommand(let command) = state?.failure?.recovery {
+                    InlineActionButton(title: model.copiedLoginCommand == command ? "Copied" : "Copy login command") {
+                        model.copyLoginCommand(command)
+                    }
+                }
+            }
+            HStack(spacing: 6) {
+                if spec?.executablePathKey != nil {
+                    InlineActionButton(title: "Locate…") { model.chooseExecutable(for: id) }
+                    if model.hasCustomExecutable(for: id) {
+                        InlineActionButton(title: "Reset") { model.useAutomaticExecutable(for: id) }
+                    }
+                }
+                if let file = spec?.supplementalFile {
+                    if model.hasCustomSupplementalFile(for: id) {
+                        InlineActionButton(title: file.clearButtonTitle) { model.clearSupplementalFile(for: id) }
+                    } else {
+                        InlineActionButton(title: file.buttonTitle) { model.chooseSupplementalFile(for: id) }
+                    }
+                }
+                if spec?.apiKeyConfig != nil && !editingKey {
+                    InlineActionButton(title: hasKey ? "Update Key" : "Set API Key") {
+                        model.apiKeyDraft = ""
+                        model.editingAPIKeyServiceID = id
+                    }
+                    if hasKey {
+                        InlineActionButton(title: "Clear Key") { model.saveAPIKey(nil, for: id) }
+                    }
+                }
+                Spacer(minLength: 0)
+                Link("Guide ↗", destination: service.descriptor.docsURL)
+                    .font(.system(size: 10, weight: .medium))
+            }
+            if let key = spec?.apiKeyConfig, editingKey {
+                HStack(spacing: 5) {
+                    SecureField(key.placeholder, text: $model.apiKeyDraft)
+                        .controlSize(.small)
+                        .onSubmit(saveKey)
+                    InlineActionButton(title: "Save", action: saveKey)
+                        .disabled(model.apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    InlineActionButton(title: "Cancel", action: endEditing)
+                }
+                Text(key.helpText).font(.system(size: 9.5)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func saveKey() {
+        guard !model.apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        model.saveAPIKey(model.apiKeyDraft, for: service.id)
+        endEditing()
+    }
+
+    private func endEditing() {
+        model.apiKeyDraft = ""
+        model.editingAPIKeyServiceID = nil
     }
 }

@@ -103,36 +103,6 @@ struct ServicePlaceholderView: View {
     }
 }
 
-struct StaleUsageBannerView: View {
-    let error: String
-    let onRetry: () -> Void
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 11))
-                .foregroundStyle(.orange)
-                .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Showing last known usage")
-                    .font(.system(size: 11, weight: .medium))
-                Text(error)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 4)
-            Button("Retry", action: onRetry)
-                .controlSize(.small)
-        }
-        .padding(9)
-        .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Color.orange.opacity(0.10))
-        )
-    }
-}
-
 struct AllServicesDisabledView: View {
     @ObservedObject var model: MeterModel
 
