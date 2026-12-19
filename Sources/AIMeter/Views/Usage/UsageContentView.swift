@@ -78,7 +78,7 @@ struct UsageContentView: View {
                         Text(headline.title)
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(.secondary)
-                        if headline.isActiveFocus {
+                        if model.isServiceRecentlyActive(snapshot.serviceID) {
                             Text("Active")
                                 .font(.system(size: 8.5, weight: .semibold))
                                 .foregroundStyle(MeterTheme.healthyGreen)
@@ -93,6 +93,12 @@ struct UsageContentView: View {
                         Text(detail)
                             .font(.system(size: 10))
                             .foregroundStyle(.tertiary)
+                    }
+                    if let weekly = model.activeState?.exhaustedWeekly {
+                        let reset = weekly.resetPolicy.compactText(now: now)
+                        Text("Weekly limit reached" + (reset.map { " · \($0)" } ?? ""))
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.orange)
                     }
                 }
             }
@@ -168,7 +174,7 @@ struct UsageContentView: View {
 
     private func collapsibleSectionRow(_ section: QuotaSection) -> some View {
         let isExpanded = model.isSectionExpanded(section)
-        let summary = section.summaryPercent
+        let summary = section.summaryItem?.remainingPercent
         let tint = MeterTheme.quotaColor(for: summary ?? 100)
 
         return VStack(spacing: 0) {
@@ -194,7 +200,12 @@ struct UsageContentView: View {
                             .frame(width: 42, height: 4)
                     }
 
-                    Text(summary.map { "\($0)%" } ?? section.items.first?.valueDisplay ?? "—")
+                    if section.exhaustedWeekly != nil {
+                        Image(systemName: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                            .help("Weekly limit reached")
+                    }
+                    Text(section.summaryItem?.valueDisplay ?? "—")
                         .font(.system(size: summary == nil ? 12 : 11.5, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(summary == nil ? Color.secondary : tint)

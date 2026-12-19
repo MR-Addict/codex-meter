@@ -10,7 +10,7 @@ import Combine
     @Published public private(set) var failure: ProviderError?
     @Published public private(set) var refreshing = false
     @Published public private(set) var retryAt: Date?
-    @Published public private(set) var activeFocus: UsageActivityChange?
+    private var activeGroupID: String?
     @Published public private(set) var lastActivityAt: Date?
 
     public init(descriptor: ServiceDescriptor) {
@@ -22,27 +22,32 @@ import Combine
     }
 
     public var effectiveHeadline: HeadlineMetric? {
-        if let snapshot,
-           let activeFocus,
-           let focused = UsageActivityTracker.makeActiveHeadline(
-               from: snapshot,
-               focus: activeFocus
-           ) {
-            return focused
-        }
-        return snapshot?.headline
+        guard let activeGroupID, let snapshot,
+              activeGroupID != snapshot.headline?.sectionID,
+              let group = snapshot.sections.first(where: { $0.id == activeGroupID }),
+              let item = group.summaryItem else { return snapshot?.headline }
+        return HeadlineCandidate(item: item, sectionID: group.id, groupTitle: group.title).metric
     }
 
-    public var isRecentlyActive: Bool { lastActivityAt != nil }
+    public func isRecentlyActive(at now: Date) -> Bool {
+        guard let lastActivityAt else { return false }
+        return now.timeIntervalSince(lastActivityAt) < 5 * 60
+    }
+
+    public var exhaustedWeekly: QuotaItem? {
+        guard let sectionID = effectiveHeadline?.sectionID else { return nil }
+        return snapshot?.sections.first { $0.id == sectionID }?.exhaustedWeekly
+    }
 
     public var menuBarValue: String {
         guard let headline = effectiveHeadline, headline.isAvailable else { return "—" }
-        return headline.valueDisplay
+        return headline.valueDisplay + (exhaustedWeekly == nil ? "" : " ⚠︎")
     }
 
     public var quotaDescription: String {
         guard let headline = effectiveHeadline else { return "Usage unavailable" }
-        return "\(headline.title) · \(headline.valueDisplay)"
+        let warning = exhaustedWeekly == nil ? "" : " · Weekly limit reached"
+        return "\(headline.title) · \(headline.valueDisplay)" + warning
     }
 
     public var title: String {
@@ -65,19 +70,11 @@ import Combine
     }
 
     public func succeed(_ value: UsageSnapshot, now: Date = Date()) {
-        if let change = UsageActivityTracker.detectConsumption(
-            previous: snapshot,
-            current: value,
-            now: now
-        ) {
-            activeFocus = change
-            lastActivityAt = change.detectedAt
-        } else if let existing = activeFocus,
-                  UsageActivityTracker.makeActiveHeadline(
-                      from: value,
-                      focus: existing
-                  ) == nil {
-            activeFocus = nil
+        if let section = UsageActivityTracker.consumedSection(previous: snapshot, current: value) {
+            lastActivityAt = now
+            if descriptor.id == .antigravity { activeGroupID = section }
+        } else if let activeGroupID, !value.sections.contains(where: { $0.id == activeGroupID && $0.summaryItem != nil }) {
+            self.activeGroupID = nil
         }
 
         snapshot = value

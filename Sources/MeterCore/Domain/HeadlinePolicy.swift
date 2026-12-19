@@ -16,10 +16,7 @@ public enum HeadlinePolicy: Hashable, Sendable {
                 return nil
             }
             let group = eligible.filter { $0.sectionID == first.sectionID }
-            return group.first { $0.window == .weekly && $0.exhausted }
-                ?? group.first { $0.window == .fiveHour }
-                ?? group.first { $0.window == .weekly }
-                ?? first
+            return group.min { $0.item.window.rawValue < $1.item.window.rawValue }
         case .allowances(let finite, let fallback):
             for key in finite {
                 if let match = eligible.first(where: { $0.allowance == key && !$0.unlimited }) {
@@ -35,7 +32,7 @@ public enum HeadlinePolicy: Hashable, Sendable {
     }
 }
 
-enum QuotaWindow {
+public enum QuotaWindow: Int, Sendable {
     case fiveHour, weekly, other
 }
 
@@ -44,8 +41,6 @@ struct HeadlineCandidate {
     let sectionID: String
     var groupKey: String?
     var groupTitle: String?
-    var window: QuotaWindow = .other
-    var exhausted = false
     var allowance: String?
     var unlimited = false
 

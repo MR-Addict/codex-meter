@@ -12,6 +12,7 @@ import Combine
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
     private var iconCache: [String: NSImage] = [:]
+    private var slotDividerOffset: CGFloat = 0
 
     override init() {
         super.init()
@@ -50,7 +51,11 @@ import Combine
         case 0:
             button.image = icon(for: nil)
             button.title = " —"
-            if !model.detectedServices.isEmpty {
+            if let id = model.menuBarConfig.fixedServiceIDs.first, let state = model.state(for: id) {
+                button.image = icon(for: id)
+                button.setAccessibilityLabel("\(state.descriptor.name) unavailable")
+                button.toolTip = "\(state.descriptor.name) unavailable. Check Settings or rescan."
+            } else if !model.detectedServices.isEmpty {
                 button.setAccessibilityLabel("AI Meter: all services disabled")
                 button.toolTip = "AI Meter — All services are disabled.\nClick to enable a service in Settings."
             } else {
@@ -105,7 +110,11 @@ import Combine
         }
         let descriptor = state.descriptor
         let planSuffix = state.snapshot?.planName.map { " (\($0))" } ?? ""
-        let quota = state.quotaDescription
+        var quota = state.quotaDescription
+        if let weekly = state.exhaustedWeekly, weekly.id != state.effectiveHeadline?.itemID,
+           let reset = weekly.resetPolicy.compactText() {
+            quota += " (Weekly reset: \(reset))"
+        }
         if let error = state.error, state.snapshot != nil {
             return "\(descriptor.name)\(planSuffix): \(quota), showing last known usage.\n\(error)\((includeSwitchHint ? switchHint : ""))"
         } else if let reset = state.effectiveHeadline?.detailText(now: Date()) {
@@ -142,6 +151,7 @@ import Combine
             canvasWidth += iconSize + iconTextGap + textSizes[index].width
         }
         canvasWidth = ceil(canvasWidth)
+        slotDividerOffset = (textSizes[0].width - textSizes[1].width) / 2
 
         let image = NSImage(size: NSSize(width: canvasWidth, height: canvasHeight), flipped: true) { _ in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
@@ -180,6 +190,13 @@ import Combine
         if popover.isShown {
             popover.performClose(nil)
         } else {
+            var slot = 0
+            if model.resolvedMenuBarServiceIDs.count == 2,
+               let event = NSApp.currentEvent, event.type == .leftMouseUp,
+               button.convert(event.locationInWindow, from: nil).x > button.bounds.midX + slotDividerOffset {
+                slot = 1
+            }
+            model.popoverDidShow(slot: slot)
             NSApp.activate(ignoringOtherApps: true)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
@@ -237,7 +254,6 @@ import Combine
 
     // MARK: - NSPopoverDelegate
 
-    func popoverDidShow(_ notification: Notification) { model.popoverDidShow() }
     func popoverDidClose(_ notification: Notification) { model.popoverDidClose() }
 
     // MARK: - Template Menu Bar Icons

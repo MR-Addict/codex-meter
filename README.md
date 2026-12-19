@@ -9,7 +9,9 @@ A lightweight macOS menu bar app for monitoring AI coding tool usage limits and 
 - **GitHub Copilot** (`gh` CLI)
 - **DeepSeek** (API key stored in Settings or provided via `DEEPSEEK_API_KEY`)
 
-Automatically detects installed CLIs, tracks active usage automatically, and displays a single or dual menu bar readout. You can switch services from the popover (`⌘1`, `⌘2`, …).
+Choose **Single** or **Dual** in Settings. Each position can show a fixed service or automatically follow recent consumption. Auto keeps busy services in place and preserves the last display while idle. Click either readout to open its details. Switching tabs (`⌘1`, `⌘2`, …) only changes the popover.
+
+Codex and Antigravity show the 5-hour quota whenever available, then Weekly. A warning next to the percentage means the weekly limit is exhausted. Antigravity follows the most recently used model group. The green activity dot expires after five minutes.
 
 ## Screenshots
 

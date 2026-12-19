@@ -7,7 +7,7 @@ struct HeadlinePolicyTests {
 
     @MainActor
     private func check(_ snapshot: UsageSnapshot, service: ServiceDescriptor, title: String,
-                       value: String, reset: String?) throws {
+                       value: String, reset: String?, weeklyExhausted: Bool = false) throws {
         let headline = try #require(snapshot.headline)
         let section = try #require(snapshot.sections.first { $0.id == headline.sectionID })
         let item = try #require(section.items.first { $0.id == headline.itemID })
@@ -19,8 +19,9 @@ struct HeadlinePolicyTests {
         #expect(snapshot.resetSummary(now: origin) == reset)
         let state = ServiceState(descriptor: service)
         state.succeed(snapshot)
-        #expect(state.menuBarValue == value)
-        #expect(state.quotaDescription == "\(title) · \(value)")
+        #expect(state.menuBarValue == value + (weeklyExhausted ? " ⚠︎" : ""))
+        #expect(state.quotaDescription == "\(title) · \(value)" + (weeklyExhausted ? " · Weekly limit reached" : ""))
+        #expect((state.exhaustedWeekly != nil) == weeklyExhausted)
     }
 
     @Test @MainActor func weeklyOnlyCodex() throws {
@@ -29,15 +30,17 @@ struct HeadlinePolicyTests {
                   value: "97%", reset: "Resets in 5d 19h")
     }
 
-    @Test @MainActor func codexWeeklyOverrideRequiresActualExhaustion() throws {
-        for (used, expected) in [(99.9, "5-hour"), (100.0, "Weekly")] {
+    @Test @MainActor func codexWeeklyWarningKeepsFiveHourMetricAndReset() throws {
+        for used in [99.9, 100.0] {
             let json = """
             {"rateLimits":{"primary":{"usedPercent":\(used),"windowDurationMins":10080,"resetsAt":3600},
                            "secondary":{"usedPercent":20,"windowDurationMins":300}}}
             """
             let snapshot = try CodexUsage.decode(Data(json.utf8)).toSnapshot()
-            try check(snapshot, service: .codex, title: expected, value: used == 100 ? "0%" : "80%",
-                      reset: used == 100 ? "Resets in 1h 0m" : "Reset time unavailable")
+            try check(snapshot, service: .codex, title: "5-hour", value: "80%",
+                      reset: "Reset time unavailable", weeklyExhausted: used == 100)
+            #expect(snapshot.sections[0].items.first { $0.window == .weekly }?.valueDisplay == (used == 100 ? "0%" : "<1%"))
+            #expect(snapshot.sections[0].summaryItem?.valueDisplay == "80%")
         }
     }
 
@@ -56,8 +59,8 @@ struct HeadlinePolicyTests {
                          {"window":"5h","remaining_fraction":1,"reset_in_seconds":16500}]}]}
             """
             let snapshot = try AntigravityUsage.decode(Data(json.utf8), now: origin).toSnapshot()
-            try check(snapshot, service: .antigravity, title: exhausted ? "Gemini · Weekly" : "Gemini · 5-hour",
-                      value: exhausted ? "0%" : "100%", reset: exhausted ? "Resets in 6d 18h" : "Resets in 4h 35m")
+            try check(snapshot, service: .antigravity, title: "Gemini · 5-hour",
+                      value: "100%", reset: "Resets in 4h 35m", weeklyExhausted: exhausted)
             #expect(snapshot.sections.first?.title == "Gemini Models")
         }
     }

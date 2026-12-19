@@ -63,7 +63,7 @@ struct SettingsView: View {
                     MeterTheme.hairlineDivider.padding(.horizontal, 11)
 
                     menuBarSlotRow(
-                        label: model.menuBarConfig.mode == .dual ? "Primary" : "Display",
+                        label: model.menuBarConfig.mode == .dual ? "Left" : "Display",
                         selection: Binding(
                             get: { model.menuBarConfig.primarySlot },
                             set: { model.setPrimaryMenuBarSlot($0) }
@@ -73,7 +73,7 @@ struct SettingsView: View {
                     if model.menuBarConfig.mode == .dual {
                         MeterTheme.hairlineDivider.padding(.horizontal, 11)
                         menuBarSlotRow(
-                            label: "Slot 2",
+                            label: "Right",
                             selection: Binding(
                                 get: { model.menuBarConfig.secondarySlot },
                                 set: { model.setSecondaryMenuBarSlot($0) }
@@ -154,7 +154,9 @@ struct SettingsView: View {
                 Text("Auto (Active)").tag(MenuBarSlotTarget.auto)
                 Divider()
                 ForEach(model.allServices) { service in
-                    Text(service.descriptor.name).tag(MenuBarSlotTarget.service(service.id))
+                    Text(service.descriptor.name)
+                        .tag(MenuBarSlotTarget.service(service.id))
+                        .disabled(!service.isDetected || !model.isServiceEnabled(service.id))
                 }
             }
             .labelsHidden()

@@ -159,10 +159,12 @@ public struct AntigravityUsage: Equatable, Sendable {
                     tag: bucket.window == .other && bucket.tag != title ? bucket.tag : nil,
                     remainingPercent: bucket.remainingPercent,
                     resetPolicy: bucket.resetsAt.map { .at($0) } ?? .none,
-                    isDisabled: bucket.isDisabled
+                    isDisabled: bucket.isDisabled,
+                    window: bucket.window,
+                    exhausted: bucket.exhausted
                 )
                 return HeadlineCandidate(item: item, sectionID: sectionID, groupKey: isGemini ? "gemini" : group.id,
-                                         groupTitle: name, window: bucket.window, exhausted: bucket.exhausted)
+                                         groupTitle: name)
             }
             return (group: group, id: sectionID, candidates: candidates)
         }

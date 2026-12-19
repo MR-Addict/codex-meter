@@ -284,7 +284,7 @@ struct MeterModelTests {
 
         model.selectService(.copilot)
         #expect(model.activeServiceID == .copilot)
-        #expect(store.string(forKey: ServiceCoordinator.activeServiceDefaultsKey) == "copilot")
+        #expect(model.resolvedMenuBarServiceIDs == [.codex])
         try await waitUntil { copilot.fetchCount == 1 }
         copilot.resolveNext(remaining: 82)
         try await waitUntil { model.state(for: .copilot)?.refreshing == false }
@@ -470,7 +470,7 @@ struct MeterModelTests {
             primarySlot: .auto,
             secondarySlot: .auto
         ))
-        #expect(model.resolvedMenuBarServiceIDs == [.codex, .antigravity])
+        #expect(model.resolvedMenuBarServiceIDs == [.copilot, .codex])
 
         currentNow = origin.addingTimeInterval(60)
         coordinator.refreshAllMonitored(force: true)
@@ -488,13 +488,13 @@ struct MeterModelTests {
 
         #expect(model.isServiceRecentlyActive(.antigravity))
         #expect(!model.isServiceRecentlyActive(.codex))
-        #expect(model.resolvedMenuBarServiceIDs == [.antigravity, .codex])
+        #expect(model.resolvedMenuBarServiceIDs == [.copilot, .antigravity])
 
         // Auto menu bar selection persists across long idle periods.
         currentNow = currentNow.addingTimeInterval(3600)
-        #expect(model.isServiceRecentlyActive(.antigravity))
+        #expect(!model.isServiceRecentlyActive(.antigravity))
         #expect(!model.isServiceRecentlyActive(.codex))
-        #expect(model.resolvedMenuBarServiceIDs == [.antigravity, .codex])
+        #expect(model.resolvedMenuBarServiceIDs == [.copilot, .antigravity])
 
         // Another service consuming quota takes over the auto selection.
         coordinator.refreshAllMonitored(force: true)
@@ -510,8 +510,13 @@ struct MeterModelTests {
                 && model.state(for: .copilot)?.refreshing == false
         }
         #expect(model.isServiceRecentlyActive(.codex))
-        #expect(model.isServiceRecentlyActive(.antigravity))
+        #expect(!model.isServiceRecentlyActive(.antigravity))
         #expect(model.resolvedMenuBarServiceIDs == [.codex, .antigravity])
+        model.popoverDidShow(slot: 0)
+        #expect(model.activeServiceID == .codex)
+        model.popoverDidClose()
+        model.popoverDidShow(slot: 1)
+        #expect(model.activeServiceID == .antigravity)
     }
 
     @Test func launchAtLoginAgentWritesAndRemovesPlist() throws {

@@ -125,7 +125,7 @@ import Combine
     }
 
     func isServiceRecentlyActive(_ serviceID: ServiceID) -> Bool {
-        coordinator.state(for: serviceID)?.isRecentlyActive ?? false
+        coordinator.isRecentlyActive(serviceID)
     }
 
     func hasAPIKey(for serviceID: ServiceID) -> Bool {
@@ -170,7 +170,7 @@ import Combine
     }
     func refresh(force: Bool = false) { coordinator.refresh(force: force) }
     func resumeEnvironment() { coordinator.resumeEnvironment() }
-    func popoverDidShow() { coordinator.popoverDidShow() }
+    func popoverDidShow(slot: Int = 0) { coordinator.popoverDidShow(slot: slot) }
     func popoverDidClose() {
         showingSettings = false
         editingAPIKeyServiceID = nil

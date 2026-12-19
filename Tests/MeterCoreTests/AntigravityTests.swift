@@ -92,7 +92,7 @@ struct AntigravityUsageTests {
         #expect(snapshot.sections[0].isExpandedByDefault)
         #expect(snapshot.sections[1].isCollapsible)
         #expect(!snapshot.sections[1].isExpandedByDefault)
-        #expect(snapshot.sections[1].summaryPercent == 100)
+        #expect(snapshot.sections[1].summaryItem?.remainingPercent == 100)
         #expect(snapshot.sections[1].detailText == "Claude Opus 5.5, Claude Sonnet 5.5, GPT-OSS 120B")
         #expect(snapshot.sections[2].isCollapsible)
         #expect(!snapshot.sections[2].isExpandedByDefault)

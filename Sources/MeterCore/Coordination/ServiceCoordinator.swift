@@ -8,6 +8,7 @@ import Combine
     @Published public private(set) var disabledServiceIDs: Set<ServiceID> = []
     @Published public private(set) var activeServiceID: ServiceID?
     @Published public private(set) var menuBarConfig: MenuBarDisplayConfig
+    @Published public private(set) var resolvedMenuBarServiceIDs: [ServiceID] = []
 
     public let registry: ServiceRegistry
     public let configStore: any ProviderConfigStore
@@ -27,7 +28,7 @@ import Combine
     private var stopping = false
     private var popoverIsOpen = false
 
-    public static let activeServiceDefaultsKey = "activeServiceID"
+    private static let displayedServicesKey = "menuBarDisplayedServices"
     public static let disabledServicesDefaultsKey = "disabledServiceIDs"
 
     public init(
@@ -56,7 +57,10 @@ import Combine
                 .store(in: &cancellables)
         }
 
-        performInitialDiscovery()
+        allServices = self.registry.detectAll()
+        resolvedMenuBarServiceIDs = (configStore.stringArray(forKey: Self.displayedServicesKey) ?? []).map { ServiceID($0) }
+        updateMenuBar()
+        activeServiceID = resolvedMenuBarServiceIDs.first ?? enabledServices.first?.id
         monitoredIDs = monitoredServiceIDs
 
         if startAutomatically {
@@ -133,32 +137,24 @@ import Combine
         return ids.intersection(enabledSet)
     }
 
-    public var resolvedMenuBarServiceIDs: [ServiceID] {
-        let activityByService = states.compactMapValues(\.lastActivityAt)
-        return MenuBarSlotResolver.resolve(
+    public func isRecentlyActive(_ id: ServiceID) -> Bool {
+        states[id]?.isRecentlyActive(at: now()) ?? false
+    }
+
+    private func updateMenuBar() {
+        let ids = MenuBarSlotResolver.resolve(
             config: menuBarConfig,
             enabledServiceIDs: enabledServices.map(\.id),
-            activeServiceID: activeServiceID,
-            activityByService: activityByService
+            previous: resolvedMenuBarServiceIDs,
+            activityByService: states.compactMapValues(\.lastActivityAt),
+            now: now()
         )
+        guard ids != resolvedMenuBarServiceIDs else { return }
+        resolvedMenuBarServiceIDs = ids
+        configStore.setStringArray(ids.map(\.rawValue), forKey: Self.displayedServicesKey)
     }
 
     // MARK: - Discovery & Switching
-
-    private func performInitialDiscovery() {
-        allServices = registry.detectAll()
-        let available = enabledServices
-        if available.isEmpty {
-            activeServiceID = nil
-            return
-        }
-        if let savedRaw = configStore.string(forKey: Self.activeServiceDefaultsKey),
-           available.contains(where: { $0.id.rawValue == savedRaw }) {
-            activeServiceID = ServiceID(savedRaw)
-        } else {
-            activeServiceID = available.first?.id
-        }
-    }
 
     public func rescanServices() {
         guard !stopping else { return }
@@ -169,15 +165,12 @@ import Combine
         let nextActive: ServiceID?
         if let previousActive, available.contains(where: { $0.id == previousActive }) {
             nextActive = previousActive
-        } else if let savedRaw = configStore.string(forKey: Self.activeServiceDefaultsKey),
-                  available.contains(where: { $0.id.rawValue == savedRaw }) {
-            nextActive = ServiceID(savedRaw)
         } else {
             nextActive = available.first?.id
         }
 
         if nextActive != previousActive {
-            setActiveService(nextActive, persist: false)
+            setActiveService(nextActive)
         } else {
             reconcileMonitoring(forceRefreshNew: false)
             if nextActive != nil {
@@ -195,6 +188,9 @@ import Combine
             disabledServiceIDs.remove(serviceID)
         } else {
             disabledServiceIDs.insert(serviceID)
+            if menuBarConfig.primarySlot == .service(serviceID) { menuBarConfig.primarySlot = .auto }
+            if menuBarConfig.secondarySlot == .service(serviceID) { menuBarConfig.secondarySlot = .auto }
+            menuBarConfig.save(to: configStore)
         }
         configStore.setStringArray(
             disabledServiceIDs.map(\.rawValue).sorted(),
@@ -203,10 +199,10 @@ import Combine
 
         if !enabled, activeServiceID == serviceID {
             let nextActive = enabledServices.first?.id
-            setActiveService(nextActive, persist: false)
+            setActiveService(nextActive)
         } else if enabled, activeServiceID == nil,
                   enabledServices.contains(where: { $0.id == serviceID }) {
-            setActiveService(serviceID, persist: true)
+            setActiveService(serviceID)
         } else {
             reconcileMonitoring(forceRefreshNew: false)
         }
@@ -216,15 +212,12 @@ import Combine
         guard !stopping else { return }
         guard serviceID != activeServiceID else { return }
         guard enabledServices.contains(where: { $0.id == serviceID }) else { return }
-        setActiveService(serviceID, persist: true)
+        setActiveService(serviceID)
     }
 
-    private func setActiveService(_ newID: ServiceID?, persist: Bool) {
+    private func setActiveService(_ newID: ServiceID?) {
         let oldID = activeServiceID
         activeServiceID = newID
-        if persist, let newID {
-            configStore.setString(newID.rawValue, forKey: Self.activeServiceDefaultsKey)
-        }
 
         reconcileMonitoring(forceRefreshNew: false)
 
@@ -263,6 +256,7 @@ import Combine
 
     public func reconcileMonitoring(forceRefreshNew: Bool = false) {
         guard !stopping else { return }
+        updateMenuBar()
         let target = monitoredServiceIDs
         let previous = monitoredIDs
         let removed = previous.subtracting(target)
@@ -338,6 +332,7 @@ import Combine
                       self.monitoredServiceIDs.contains(serviceID) else { return }
                 self.consecutiveFailures[serviceID] = 0
                 state.succeed(snapshot, now: self.now())
+                self.updateMenuBar()
                 let delay = self.isOpenInterval(for: serviceID)
                     ? RefreshPolicy.openInterval
                     : RefreshPolicy.idleInterval
@@ -382,13 +377,11 @@ import Combine
         let nextActive: ServiceID?
         if let previousActive, available.contains(where: { $0.id == previousActive }) {
             nextActive = previousActive
-        } else if let savedRaw = configStore.string(forKey: Self.activeServiceDefaultsKey),
-                  available.contains(where: { $0.id.rawValue == savedRaw }) {
-            nextActive = ServiceID(savedRaw)
         } else {
             nextActive = available.first?.id
         }
         activeServiceID = nextActive
+        updateMenuBar()
 
         let target = monitoredServiceIDs
         let removed = monitoredIDs.subtracting(target)
@@ -403,8 +396,12 @@ import Combine
         }
     }
 
-    public func popoverDidShow() {
+    public func popoverDidShow(slot: Int = 0) {
         popoverIsOpen = true
+        if resolvedMenuBarServiceIDs.indices.contains(slot), resolvedMenuBarServiceIDs[slot] != activeServiceID {
+            selectService(resolvedMenuBarServiceIDs[slot])
+            return
+        }
         if activeServiceID == nil {
             rescanServices()
             return
@@ -420,10 +417,13 @@ import Combine
 
     public func popoverDidClose() {
         popoverIsOpen = false
-        guard !stopping,
-              let serviceID = activeServiceID,
-              let state = states[serviceID],
-              !state.refreshing else { return }
+        guard !stopping, let serviceID = activeServiceID else { return }
+        if !menuBarConfig.usesAutoSlot, !resolvedMenuBarServiceIDs.contains(serviceID),
+           let pinned = resolvedMenuBarServiceIDs.first {
+            activeServiceID = pinned
+            reconcileMonitoring()
+            return
+        }
         reschedule(serviceID: serviceID, force: true)
     }
 
@@ -515,11 +515,11 @@ import Combine
                 replaceActiveProvider()
                 reconcileMonitoring(forceRefreshNew: false)
             } else {
-                setActiveService(serviceID, persist: true)
+                setActiveService(serviceID)
             }
         } else if activeServiceID == serviceID {
             let next = enabledServices.first?.id
-            setActiveService(next, persist: false)
+            setActiveService(next)
         } else {
             reconcileMonitoring(forceRefreshNew: false)
         }

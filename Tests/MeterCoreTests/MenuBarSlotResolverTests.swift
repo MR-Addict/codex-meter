@@ -78,60 +78,53 @@ struct MenuBarSlotResolverTests {
         #expect(MenuBarDisplayConfig.load(from: invalidStore) == MenuBarDisplayConfig())
     }
 
-    @Test func singleAutoPicksMostRecentActiveServiceThenFallsBack() {
+    @Test func singleAutoKeepsBusyServiceThenFollowsConsumption() {
         let enabled: [ServiceID] = [.codex, .antigravity, .copilot]
         let config = MenuBarDisplayConfig(mode: .single, primarySlot: .auto)
         let recent = MenuBarSlotResolver.resolve(
             config: config,
             enabledServiceIDs: enabled,
-            activeServiceID: .copilot,
+            previous: [.copilot],
             activityByService: [
                 .codex: origin.addingTimeInterval(10),
                 .antigravity: origin.addingTimeInterval(20),
-            ]
+            ], now: origin.addingTimeInterval(20)
         )
         #expect(recent == [.antigravity])
 
         let tie = MenuBarSlotResolver.resolve(
             config: config,
             enabledServiceIDs: enabled,
-            activeServiceID: .copilot,
+            previous: [],
             activityByService: [
                 .codex: origin.addingTimeInterval(20),
                 .copilot: origin.addingTimeInterval(20),
-            ]
+            ], now: origin.addingTimeInterval(20)
         )
         #expect(tie == [.codex])
 
-        let oldActivityPersists = MenuBarSlotResolver.resolve(
-            config: config,
-            enabledServiceIDs: enabled,
-            activeServiceID: .copilot,
-            activityByService: [.codex: origin.addingTimeInterval(-870)]
-        )
-        #expect(oldActivityPersists == [.codex])
-
-        let futureActivity = MenuBarSlotResolver.resolve(
-            config: config,
-            enabledServiceIDs: enabled,
-            activeServiceID: .copilot,
-            activityByService: [.codex: origin.addingTimeInterval(20)]
-        )
-        #expect(futureActivity == [.codex])
+        let activity: [ServiceID: Date] = [.copilot: origin, .codex: origin.addingTimeInterval(60)]
+        for (seconds, expected) in [(179.0, ServiceID.copilot), (180.0, ServiceID.codex)] {
+            let result = MenuBarSlotResolver.resolve(
+                config: config, enabledServiceIDs: enabled, previous: [.copilot],
+                activityByService: activity, now: origin.addingTimeInterval(seconds)
+            )
+            #expect(result == [expected])
+        }
 
         let noActiveNoActiveService = MenuBarSlotResolver.resolve(
             config: config,
             enabledServiceIDs: enabled,
-            activeServiceID: nil,
-            activityByService: [:]
+            previous: [],
+            activityByService: [:], now: origin
         )
         #expect(noActiveNoActiveService == [.codex])
 
         let activeServiceDisabled = MenuBarSlotResolver.resolve(
             config: config,
             enabledServiceIDs: [.antigravity, .copilot],
-            activeServiceID: .codex,
-            activityByService: [.codex: origin.addingTimeInterval(20)]
+            previous: [.codex],
+            activityByService: [.codex: origin], now: origin
         )
         #expect(activeServiceDisabled == [.antigravity])
     }
@@ -141,16 +134,16 @@ struct MenuBarSlotResolverTests {
         let resolved = MenuBarSlotResolver.resolve(
             config: config,
             enabledServiceIDs: [.codex, .antigravity, .copilot],
-            activeServiceID: .copilot,
-            activityByService: [.codex: origin.addingTimeInterval(20)]
+            previous: [.copilot],
+            activityByService: [.codex: origin], now: origin
         )
         #expect(resolved == [.antigravity])
 
         let disabledFixed = MenuBarSlotResolver.resolve(
             config: config,
             enabledServiceIDs: [.codex, .copilot],
-            activeServiceID: .codex,
-            activityByService: [.codex: origin.addingTimeInterval(20)]
+            previous: [.codex],
+            activityByService: [.codex: origin], now: origin
         )
         #expect(disabledFixed.isEmpty)
     }
@@ -162,43 +155,43 @@ struct MenuBarSlotResolverTests {
         let twoActive = MenuBarSlotResolver.resolve(
             config: config,
             enabledServiceIDs: enabled,
-            activeServiceID: .copilot,
+            previous: [.codex, .antigravity],
             activityByService: [
                 .codex: origin.addingTimeInterval(10),
                 .antigravity: origin.addingTimeInterval(20),
-            ]
+            ], now: origin.addingTimeInterval(20)
         )
-        #expect(twoActive == [.antigravity, .codex])
+        #expect(twoActive == [.codex, .antigravity])
 
         let oneActive = MenuBarSlotResolver.resolve(
             config: config,
             enabledServiceIDs: enabled,
-            activeServiceID: .copilot,
-            activityByService: [.codex: origin.addingTimeInterval(20)]
+            previous: [.antigravity, .copilot],
+            activityByService: [.codex: origin, .copilot: origin.addingTimeInterval(-45)], now: origin
         )
         #expect(oneActive == [.codex, .copilot])
 
         let oneActiveNoActiveService = MenuBarSlotResolver.resolve(
             config: config,
             enabledServiceIDs: enabled,
-            activeServiceID: nil,
-            activityByService: [.codex: origin.addingTimeInterval(20)]
+            previous: [],
+            activityByService: [.codex: origin], now: origin
         )
         #expect(oneActiveNoActiveService == [.codex, .antigravity])
 
         let onlyOneEnabled = MenuBarSlotResolver.resolve(
             config: config,
             enabledServiceIDs: [.codex],
-            activeServiceID: .codex,
-            activityByService: [:]
+            previous: [.codex],
+            activityByService: [:], now: origin
         )
         #expect(onlyOneEnabled == [.codex])
 
         let noneEnabled = MenuBarSlotResolver.resolve(
             config: config,
             enabledServiceIDs: [],
-            activeServiceID: nil,
-            activityByService: [:]
+            previous: [],
+            activityByService: [:], now: origin
         )
         #expect(noneEnabled.isEmpty)
     }
@@ -217,16 +210,16 @@ struct MenuBarSlotResolverTests {
         let resolvedFixedSecond = MenuBarSlotResolver.resolve(
             config: fixedSecond,
             enabledServiceIDs: [.codex, .antigravity],
-            activeServiceID: .codex,
-            activityByService: active
+            previous: [.codex],
+            activityByService: active, now: origin.addingTimeInterval(20)
         )
         #expect(resolvedFixedSecond == [.antigravity, .codex])
 
         let fixedSecondOnlyCodex = MenuBarSlotResolver.resolve(
             config: fixedSecond,
             enabledServiceIDs: [.codex],
-            activeServiceID: .codex,
-            activityByService: active
+            previous: [.codex],
+            activityByService: active, now: origin.addingTimeInterval(20)
         )
         #expect(fixedSecondOnlyCodex == [.codex])
 
@@ -238,8 +231,8 @@ struct MenuBarSlotResolverTests {
         let resolvedFixedFirst = MenuBarSlotResolver.resolve(
             config: fixedFirst,
             enabledServiceIDs: [.codex, .antigravity],
-            activeServiceID: .codex,
-            activityByService: active
+            previous: [.codex],
+            activityByService: active, now: origin.addingTimeInterval(20)
         )
         #expect(resolvedFixedFirst == [.codex, .antigravity])
 
@@ -251,21 +244,20 @@ struct MenuBarSlotResolverTests {
         let resolvedDuplicate = MenuBarSlotResolver.resolve(
             config: duplicateFixed,
             enabledServiceIDs: [.codex, .antigravity],
-            activeServiceID: nil,
-            activityByService: [:]
+            previous: [],
+            activityByService: [:], now: origin
         )
         #expect(resolvedDuplicate == [.codex])
     }
 
-    @Test func oldActivityStillWinsOverActiveService() {
+    @Test func expiredActivityDoesNotDisplaceLastDisplayedService() {
         let config = MenuBarDisplayConfig(mode: .single, primarySlot: .auto)
         let resolved = MenuBarSlotResolver.resolve(
             config: config,
             enabledServiceIDs: [.codex, .antigravity],
-            activeServiceID: .antigravity,
-            activityByService: [.codex: origin.addingTimeInterval(-3600)]
+            previous: [.antigravity],
+            activityByService: [.codex: origin.addingTimeInterval(-3600)], now: origin
         )
-        // Activity never expires, so codex remains the auto selection.
-        #expect(resolved == [.codex])
+        #expect(resolved == [.antigravity])
     }
 }

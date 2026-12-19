@@ -79,7 +79,7 @@ struct ServiceCoordinatorTests {
         coordinator.selectService(.antigravity)
 
         #expect(coordinator.activeServiceID == .antigravity)
-        #expect(store.string(forKey: ServiceCoordinator.activeServiceDefaultsKey) == "antigravity")
+        #expect(coordinator.resolvedMenuBarServiceIDs == [.codex])
         #expect(codex.shutdownCount == 0)
         #expect(coordinator.state(for: .codex)?.refreshing == true)
         #expect(coordinator.state(for: .codex)?.snapshot?.remainingPercent == 91)
@@ -96,7 +96,7 @@ struct ServiceCoordinatorTests {
         #expect(scheduled.last?.0 == 60)
     }
 
-    @Test @MainActor func fixedSingleConfigShutsDownServiceLeavingMonitoring() {
+    @Test @MainActor func fixedSingleConfigOpensPinnedServiceAndKeepsItDuringBrowsing() {
         let codex = ControlledTestProvider(descriptor: .codex, detected: true)
         let agy = ControlledTestProvider(descriptor: .antigravity, detected: true)
         let copilot = ControlledTestProvider(descriptor: .copilot, detected: true)
@@ -113,14 +113,29 @@ struct ServiceCoordinatorTests {
         )
         defer { coordinator.stop() }
 
-        #expect(coordinator.activeServiceID == .codex)
-        #expect(coordinator.monitoredServiceIDs == Set([.codex, .copilot]))
+        #expect(coordinator.activeServiceID == .copilot)
+        #expect(coordinator.monitoredServiceIDs == Set([.copilot]))
 
         coordinator.selectService(.antigravity)
         #expect(coordinator.activeServiceID == .antigravity)
         #expect(coordinator.monitoredServiceIDs == Set([.antigravity, .copilot]))
-        #expect(codex.shutdownCount == 1)
+        #expect(coordinator.resolvedMenuBarServiceIDs == [.copilot])
+        coordinator.popoverDidClose()
+        #expect(coordinator.activeServiceID == .copilot)
+        #expect(agy.shutdownCount == 1)
         #expect(copilot.shutdownCount == 0)
+        #expect(coordinator.monitoredServiceIDs == Set([.copilot]))
+        copilot.detected = false
+        coordinator.rescanServices()
+        #expect(coordinator.menuBarConfig.primarySlot == .service(.copilot))
+        #expect(coordinator.resolvedMenuBarServiceIDs.isEmpty)
+        copilot.detected = true
+        coordinator.rescanServices()
+        coordinator.popoverDidShow()
+        #expect(coordinator.activeServiceID == .copilot)
+        coordinator.setServiceEnabled(.copilot, enabled: false)
+        #expect(coordinator.menuBarConfig.primarySlot == .auto)
+        #expect(coordinator.resolvedMenuBarServiceIDs == [.codex])
     }
 
     @Test @MainActor func autoAndDualConfigsMonitorAllEnabledServicesInBackground() async throws {
@@ -191,14 +206,14 @@ struct ServiceCoordinatorTests {
         }
 
         #expect(coordinator.state(for: .antigravity)?.lastActivityAt == currentNow)
-        #expect(coordinator.state(for: .antigravity)?.isRecentlyActive == true)
+        #expect(coordinator.isRecentlyActive(.antigravity))
         #expect(coordinator.resolvedMenuBarServiceIDs == [.antigravity])
 
         // Auto menu bar focus persists across long idle periods.
         let muchLater = currentNow.addingTimeInterval(3600)
         currentNow = muchLater
         #expect(coordinator.resolvedMenuBarServiceIDs == [.antigravity])
-        #expect(coordinator.state(for: .antigravity)?.isRecentlyActive == true)
+        #expect(!coordinator.isRecentlyActive(.antigravity))
 
         // Another service consuming quota takes over the auto slot.
         coordinator.refreshAllMonitored(force: true)

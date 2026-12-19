@@ -23,7 +23,7 @@ final class CodexUsageTests {
         #expect(snapshot.sections[1].title == "Code Review")
         #expect(snapshot.sections[1].isCollapsible)
         #expect(!snapshot.sections[1].isExpandedByDefault)
-        #expect(snapshot.sections[1].summaryPercent == 1)
+        #expect(snapshot.sections[1].summaryItem?.remainingPercent == 1)
         #expect(snapshot.badges.map(\.text) == ["Credits 12", "2 resets"])
     }
 

@@ -159,7 +159,6 @@ struct DeepSeekUsageTests {
         #expect(headline.nearestResetAt == nil)
         #expect(headline.sectionID == "deepseek-balance-cny")
         #expect(headline.itemID == "deepseek-cny-total")
-        #expect(headline.isActiveFocus == false)
         #expect(headline.isAvailable)
 
         #expect(snapshot.sections.count == 2)

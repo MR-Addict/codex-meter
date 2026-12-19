@@ -152,19 +152,8 @@ public struct CodexUsage: Decodable, Sendable {
     private var coreCandidates: [HeadlineCandidate] {
         [("primary", core?.primary), ("secondary", core?.secondary)].compactMap { slot, value in
             guard let window = value else { return nil }
-            let kind: QuotaWindow = switch window.windowDurationMins {
-            case 300: .fiveHour
-            case 10080: .weekly
-            default: .other
-            }
-            let item = QuotaItem(
-                id: "codex-core-\(slot)",
-                title: window.label,
-                remainingPercent: window.remaining,
-                resetPolicy: window.resetsAt.map { .at(Date(timeIntervalSince1970: $0)) } ?? .unavailable
-            )
-            return HeadlineCandidate(item: item, sectionID: "codex-core", groupKey: "codex-core",
-                                     window: kind, exhausted: window.usedPercent.map { $0 >= 100 } ?? false)
+            return HeadlineCandidate(item: window.item(id: "codex-core-\(slot)"),
+                                     sectionID: "codex-core", groupKey: "codex-core")
         }
     }
 
@@ -208,12 +197,7 @@ public struct CodexUsage: Decodable, Sendable {
 
         for (key, bucket) in additionalBuckets {
             let items = bucket.windows.enumerated().map { winIndex, window in
-                QuotaItem(
-                    id: "codex-extra-\(key)-\(winIndex)",
-                    title: window.label,
-                    remainingPercent: window.remaining,
-                    resetPolicy: window.resetsAt.map { .at(Date(timeIntervalSince1970: $0)) } ?? .unavailable
-                )
+                window.item(id: "codex-extra-\(key)-\(winIndex)")
             }
             sections.append(
                 QuotaSection(
@@ -270,6 +254,19 @@ public struct CodexWindow: Decodable, Sendable {
     public let resetsAt: Double?
 
     public var remaining: Int? { usedPercent.map { JSONParsing.clampedPercent(100 - $0) } }
+
+    fileprivate func item(id: String) -> QuotaItem {
+        let kind: QuotaWindow = switch windowDurationMins {
+        case 300: .fiveHour
+        case 10080: .weekly
+        default: .other
+        }
+        return QuotaItem(
+            id: id, title: label, remainingPercent: remaining,
+            resetPolicy: resetsAt.map { .at(Date(timeIntervalSince1970: $0)) } ?? .unavailable,
+            window: kind, exhausted: usedPercent.map { $0 >= 100 }
+        )
+    }
 
     public var label: String {
         guard let minutes = windowDurationMins, minutes > 0 else { return "Allowance" }

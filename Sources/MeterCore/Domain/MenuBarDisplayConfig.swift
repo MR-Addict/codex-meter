@@ -86,8 +86,9 @@ public enum MenuBarSlotResolver {
     public static func resolve(
         config: MenuBarDisplayConfig,
         enabledServiceIDs: [ServiceID],
-        activeServiceID: ServiceID?,
-        activityByService: [ServiceID: Date]
+        previous: [ServiceID],
+        activityByService: [ServiceID: Date],
+        now: Date
     ) -> [ServiceID] {
         let enabledSet = Set(enabledServiceIDs)
         let slots = config.mode == .dual
@@ -106,42 +107,32 @@ public enum MenuBarSlotResolver {
             assignments[index] = id
         }
 
-        // Active services sorted by most recent activity, with enabled order as tie-breaker.
-        let activeCandidates = enabledServiceIDs
-            .enumerated()
-            .filter { _, id in
-                !claimed.contains(id) && activityByService[id] != nil
+        // Keep a busy tool in place while background refreshes arrive out of order.
+        let recent = activityByService.filter { now.timeIntervalSince($0.value) < 30 * 60 }
+        let retained = previous.filter { id in
+            guard let date = recent[id] else { return false }
+            return now.timeIntervalSince(date) < 3 * 60
+        }
+        let ranked = enabledServiceIDs.filter { recent[$0] != nil }.sorted {
+            (recent[$0] ?? .distantPast) > (recent[$1] ?? .distantPast)
+        }
+        let autoSlots = slots.indices.filter { slots[$0] == .auto }
+        var selected: [ServiceID] = []
+        let idle = previous.sorted {
+            (activityByService[$0] ?? .distantPast) > (activityByService[$1] ?? .distantPast)
+        }
+        for id in retained + ranked + idle + enabledServiceIDs {
+            if selected.count == autoSlots.count { break }
+            if enabledSet.contains(id), claimed.insert(id).inserted { selected.append(id) }
+        }
+        // Replacing one service must not move the other to the opposite side.
+        for index in autoSlots where previous.indices.contains(index) {
+            if let position = selected.firstIndex(of: previous[index]) {
+                assignments[index] = selected.remove(at: position)
             }
-            .sorted { lhs, rhs in
-                let leftDate = activityByService[lhs.element]!
-                let rightDate = activityByService[rhs.element]!
-                if leftDate != rightDate { return leftDate > rightDate }
-                return lhs.offset < rhs.offset
-            }
-            .map(\.element)
-
-        for (index, target) in slots.enumerated() {
-            guard target == .auto, assignments[index] == nil else { continue }
-
-            if let active = activeCandidates.first(where: { !claimed.contains($0) }) {
-                assignments[index] = active
-                claimed.insert(active)
-                continue
-            }
-
-            let fallback: ServiceID?
-            if let activeServiceID,
-               enabledSet.contains(activeServiceID),
-               !claimed.contains(activeServiceID) {
-                fallback = activeServiceID
-            } else {
-                fallback = enabledServiceIDs.first { !claimed.contains($0) }
-            }
-
-            if let fallback {
-                assignments[index] = fallback
-                claimed.insert(fallback)
-            }
+        }
+        for index in autoSlots where assignments[index] == nil && !selected.isEmpty {
+            assignments[index] = selected.removeFirst()
         }
 
         return assignments.compactMap { $0 }

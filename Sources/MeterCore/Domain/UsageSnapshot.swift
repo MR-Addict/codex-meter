@@ -78,7 +78,6 @@ public struct HeadlineMetric: Equatable, Sendable {
 
     public let subtitle: String?
     public let isAvailable: Bool
-    public let isActiveFocus: Bool
 
     public init(
         title: String,
@@ -89,8 +88,7 @@ public struct HeadlineMetric: Equatable, Sendable {
         subtitle: String? = nil,
         sectionID: String? = nil,
         itemID: String? = nil,
-        isAvailable: Bool? = nil,
-        isActiveFocus: Bool = false
+        isAvailable: Bool? = nil
     ) {
         let clamped = remainingPercent.map { max(0, min(100, $0)) }
         let resolvedNumericValue = numericValue ?? clamped.map(Double.init)
@@ -103,7 +101,6 @@ public struct HeadlineMetric: Equatable, Sendable {
         self.itemID = itemID
         self.subtitle = subtitle
         self.isAvailable = isAvailable ?? (clamped != nil || resolvedNumericValue != nil)
-        self.isActiveFocus = isActiveFocus
     }
 
     public func detailText(now: Date = Date()) -> String? {
@@ -124,6 +121,8 @@ public struct QuotaItem: Identifiable, Equatable, Sendable {
     public let valueDisplay: String
     public let resetPolicy: ResetDisplayPolicy
     public let isDisabled: Bool
+    public let window: QuotaWindow
+    public let exhausted: Bool
 
     public init(
         id: String,
@@ -133,7 +132,9 @@ public struct QuotaItem: Identifiable, Equatable, Sendable {
         numericValue: Double? = nil,
         valueDisplay: String? = nil,
         resetPolicy: ResetDisplayPolicy = .none,
-        isDisabled: Bool = false
+        isDisabled: Bool = false,
+        window: QuotaWindow = .other,
+        exhausted: Bool? = nil
     ) {
         let clamped = remainingPercent.map { max(0, min(100, $0)) }
         self.id = id
@@ -141,7 +142,10 @@ public struct QuotaItem: Identifiable, Equatable, Sendable {
         self.tag = tag
         self.remainingPercent = clamped
         self.numericValue = numericValue ?? clamped.map(Double.init)
-        self.valueDisplay = valueDisplay ?? (isDisabled ? "Inactive" : (clamped.map { "\($0)%" } ?? "Unavailable"))
+        self.window = window
+        self.exhausted = exhausted ?? (clamped == 0)
+        let percentText = clamped == 0 && !self.exhausted ? "<1%" : clamped.map { "\($0)%" }
+        self.valueDisplay = valueDisplay ?? (isDisabled ? "Inactive" : (percentText ?? "Unavailable"))
         self.resetPolicy = resetPolicy
         self.isDisabled = isDisabled
     }
@@ -178,12 +182,14 @@ public struct QuotaSection: Identifiable, Equatable, Sendable {
         self.isExpandedByDefault = isExpandedByDefault
     }
 
-    /// Lowest active remaining percentage in this section (used for collapsed 1-line summaries).
-    public var summaryPercent: Int? {
+    public var summaryItem: QuotaItem? {
         items
-            .filter { !$0.isDisabled }
-            .compactMap(\.remainingPercent)
-            .min()
+            .filter { !$0.isDisabled && $0.numericValue != nil }
+            .min { $0.window.rawValue < $1.window.rawValue }
+    }
+
+    public var exhaustedWeekly: QuotaItem? {
+        items.first { !$0.isDisabled && $0.window == .weekly && $0.exhausted }
     }
 }
 
