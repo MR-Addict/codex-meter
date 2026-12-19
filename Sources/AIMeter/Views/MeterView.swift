@@ -52,8 +52,6 @@ struct MeterView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
 
-        if let state = model.activeState, state.snapshot != nil {
-            UsageFooterView(state: state, now: now)
-        }
+        UsageFooterView(model: model, now: now)
     }
 }

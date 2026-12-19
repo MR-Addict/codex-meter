@@ -40,25 +40,11 @@ struct ServicePlaceholderView: View {
             if let failure = state.failure {
                 recoveryActions(failure: failure)
                     .disabled(state.refreshing)
-                if state.refreshing {
-                    HStack(spacing: 5) {
-                        ProgressView().controlSize(.mini)
-                        Text("Contacting \(descriptor.name)…")
-                    }
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
-                } else if state.retryAt != nil {
+                if state.retryAt != nil {
                     Label("Retrying automatically", systemImage: "clock.arrow.circlepath")
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
                 }
-            } else if state.refreshing {
-                HStack(spacing: 5) {
-                    ProgressView().controlSize(.mini)
-                    Text("This usually takes a few seconds.")
-                }
-                .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
             }
         }
         .frame(maxWidth: .infinity)
@@ -76,26 +62,19 @@ struct ServicePlaceholderView: View {
                     model.chooseExecutable(for: descriptor.id)
                 }
                 .buttonStyle(.borderedProminent)
-                Button("Try Again") { model.refresh(force: true) }
-                    .buttonStyle(.bordered)
             case .copyLoginCommand(let command):
                 Button(model.copiedLoginCommand == command ? "Copied" : "Copy Login Command") {
                     model.copyLoginCommand(command)
                 }
                 .buttonStyle(.borderedProminent)
-                Button("Try Again") { model.refresh(force: true) }
-                    .buttonStyle(.bordered)
             case .configureAPIKey:
                 Button("Set API Key…") {
                     model.editingAPIKeyServiceID = descriptor.id
                     model.showingSettings = true
                 }
                 .buttonStyle(.borderedProminent)
-                Button("Try Again") { model.refresh(force: true) }
-                    .buttonStyle(.bordered)
             case .retryOnly:
-                Button("Try Again") { model.refresh(force: true) }
-                    .buttonStyle(.borderedProminent)
+                EmptyView()
             }
         }
         .controlSize(.small)
@@ -229,13 +208,6 @@ struct EmptyOnboardingView: View {
                     )
                 }
             }
-
-            Button("Rescan Mac") {
-                model.rescanServices()
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .tint(accent)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 15)
